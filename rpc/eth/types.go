@@ -1,4 +1,4 @@
-package rpc
+package eth
 
 type ethBlock struct {
 	Number           string      `json:"number"`

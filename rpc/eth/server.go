@@ -1,4 +1,4 @@
-package rpc
+package eth
 
 import (
 	"fmt"
@@ -69,7 +69,7 @@ var ethServerOnce sync.Once
 
 // R2 has no config.toml integration or graceful shutdown yet. Tendermint RPC must
 // be enabled to install tmrpccore's environment; earlier requests hit a recovered panic.
-func startEthServerFromEnv() {
+func StartServerFromEnv() {
 	ethServerOnce.Do(func() {
 		laddr := os.Getenv("BEATOZ_ETH_RPC_LADDR")
 		if laddr == "" {
