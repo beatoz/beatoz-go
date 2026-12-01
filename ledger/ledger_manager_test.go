@@ -33,19 +33,19 @@ func (item *managerTestItem) Decode(key, value []byte) xerrors.XError {
 }
 
 type managerStateLedgerStub struct {
-	versionFn          func() int64
-	getFn              func(LedgerKey, bool) (ILedgerItem, xerrors.XError)
-	iterateFn          func(FuncIterate, bool) xerrors.XError
-	seekFn             func([]byte, bool, FuncIterate, bool) xerrors.XError
-	setFn              func(LedgerKey, ILedgerItem, bool) xerrors.XError
-	delFn              func(LedgerKey, bool) xerrors.XError
-	createCacheFn      func(bool) xerrors.XError
-	writeCacheFn       func(bool) xerrors.XError
-	clearCacheFn       func(bool) xerrors.XError
-	commitFn           func() ([]byte, int64, xerrors.XError)
-	closeFn            func() xerrors.XError
-	imitableLedgerAtFn func(int64) (IImitable, xerrors.XError)
-	setInitialVerFn    func(int64) xerrors.XError
+	versionFn           func() int64
+	setInitialVersionFn func(int64) xerrors.XError
+	getFn               func(LedgerKey, bool) (ILedgerItem, xerrors.XError)
+	iterateFn           func(FuncIterate, bool) xerrors.XError
+	seekFn              func([]byte, bool, FuncIterate, bool) xerrors.XError
+	setFn               func(LedgerKey, ILedgerItem, bool) xerrors.XError
+	delFn               func(LedgerKey, bool) xerrors.XError
+	createCacheFn       func(bool) xerrors.XError
+	writeCacheFn        func(bool) xerrors.XError
+	clearCacheFn        func(bool) xerrors.XError
+	commitFn            func() ([]byte, int64, xerrors.XError)
+	closeFn             func() xerrors.XError
+	imitableLedgerAtFn  func(int64) (IImitable, xerrors.XError)
 }
 
 func (stub *managerStateLedgerStub) Version() int64 {
@@ -56,10 +56,10 @@ func (stub *managerStateLedgerStub) Version() int64 {
 }
 
 func (stub *managerStateLedgerStub) SetInitialVersion(ver int64) xerrors.XError {
-	if stub.setInitialVerFn == nil {
+	if stub.setInitialVersionFn == nil {
 		return nil
 	}
-	return stub.setInitialVerFn(ver)
+	return stub.setInitialVersionFn(ver)
 }
 
 func (stub *managerStateLedgerStub) Get(key LedgerKey, exec bool) (ILedgerItem, xerrors.XError) {
@@ -336,6 +336,24 @@ func TestStateLedgerManager_Version_Closed(t *testing.T) {
 	manager := &StateLedgerManager{activeVersion: common.LedgerNone}
 
 	require.Zero(t, manager.Version())
+}
+
+func TestStateLedgerManager_SetInitialVersion(t *testing.T) {
+	wantVersion := int64(23)
+	wantErr := xerrors.NewOrdinary("set initial version error")
+	var gotVersion int64
+	stub := &managerStateLedgerStub{
+		setInitialVersionFn: func(ver int64) xerrors.XError {
+			gotVersion = ver
+			return wantErr
+		},
+	}
+	manager := &StateLedgerManager{active: stub, activeVersion: LedgerV2}
+
+	xerr := manager.SetInitialVersion(wantVersion)
+
+	require.Equal(t, wantVersion, gotVersion)
+	require.Equal(t, wantErr, xerr)
 }
 
 func TestStateLedgerManager_Get(t *testing.T) {
@@ -637,6 +655,7 @@ func TestStateLedgerManager_ClosedOperations(t *testing.T) {
 		name string
 		call func() xerrors.XError
 	}{
+		{name: "SetInitialVersion", call: func() xerrors.XError { return manager.SetInitialVersion(1) }},
 		{name: "Get", call: func() xerrors.XError { _, xerr := manager.Get(item.key, true); return xerr }},
 		{name: "Iterate", call: func() xerrors.XError {
 			return manager.Iterate(func(LedgerKey, ILedgerItem) xerrors.XError { return nil }, true)

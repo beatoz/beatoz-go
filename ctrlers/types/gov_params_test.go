@@ -107,6 +107,12 @@ func TestGovParamsValidateBasic(t *testing.T) {
 		v.MaxVotingStartDelayBlocks = 0
 	})
 	require.NoError(t, zeroMaxVotingStartDelayBlocks.ValidateBasic())
+
+	zeroMinUpgradeDelayBlocks := DefaultGovParams()
+	zeroMinUpgradeDelayBlocks.SetValue(func(v *GovParamsProto) {
+		v.MinUpgradeDelayBlocks = 0
+	})
+	require.NoError(t, zeroMinUpgradeDelayBlocks.ValidateBasic())
 }
 
 func TestGovParamsValidateBasic_InvalidValues(t *testing.T) {
@@ -137,6 +143,10 @@ func TestGovParamsValidateBasic_InvalidValues(t *testing.T) {
 	negativeMaxVotingStartDelayBlocks := DefaultGovParams()
 	negativeMaxVotingStartDelayBlocks.SetValue(func(v *GovParamsProto) {
 		v.MaxVotingStartDelayBlocks = -1
+	})
+	negativeMinUpgradeDelayBlocks := DefaultGovParams()
+	negativeMinUpgradeDelayBlocks.SetValue(func(v *GovParamsProto) {
+		v.MinUpgradeDelayBlocks = -1
 	})
 	minTrxGasOverBlockGasLimit := DefaultGovParams()
 	minTrxGasOverBlockGasLimit.SetValue(func(v *GovParamsProto) {
@@ -190,6 +200,10 @@ func TestGovParamsValidateBasic_InvalidValues(t *testing.T) {
 		{
 			name:   "negative_max_voting_start_delay_blocks",
 			params: negativeMaxVotingStartDelayBlocks,
+		},
+		{
+			name:   "negative_min_upgrade_delay_blocks",
+			params: negativeMinUpgradeDelayBlocks,
 		},
 		{
 			name:   "min_trx_gas_over_block_gas_limit",
