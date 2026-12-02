@@ -25,7 +25,7 @@ func Test_TxFeeProcessing(t *testing.T) {
 	ctrler, xerr := NewAcctCtrler(config, tmlog.NewNopLogger())
 	require.NoError(t, xerr)
 
-	_ = mocks.InitBlockCtxWith("", 1, govMock, ctrler, nil, nil, nil)
+	_ = mocks.InitBlockCtxWith("", 1, govMock, ctrler, nil, nil, nil, nil)
 	require.NoError(t, mocks.DoBeginBlock(ctrler))
 	require.NoError(t, mocks.DoEndBlockAndCommit(ctrler))
 

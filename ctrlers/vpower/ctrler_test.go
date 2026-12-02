@@ -54,7 +54,7 @@ func Test_NewValidatorSet(t *testing.T) {
 	require.NoError(t, xerr)
 	require.Equal(t, len(lastValUps0), len(valWallets0))
 
-	_ = mocks.InitBlockCtxWith(config.ChainIdHex(), 1, govMock, acctMock, nil, nil, ctrler)
+	_ = mocks.InitBlockCtxWith(config.ChainIdHex(), 1, govMock, acctMock, nil, nil, ctrler, nil)
 
 	var expectedValUps []types.ValidatorUpdate
 
