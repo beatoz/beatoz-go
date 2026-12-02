@@ -19,13 +19,13 @@ var (
 	testnetForkBlocks = ForkBlocks{
 		BTIP27Block: 194_850,
 		BTIP35Block: 194_850,
-		BTIP45Block: 500_000,
-		BTIP48Block: 500_000,
-		BTIP60Block: 500_000,
-		BTIP61Block: 500_000,
-		BTIP62Block: 500_000,
-		BTIP63Block: 500_000,
-		BTIP64Block: 500_000,
+		BTIP45Block: 1_000_000,
+		BTIP48Block: 1_000_000,
+		BTIP60Block: 1_000_000,
+		BTIP61Block: 1_000_000,
+		BTIP62Block: 1_000_000,
+		BTIP63Block: 1_000_000,
+		BTIP64Block: 1_000_000,
 	}
 
 	mainnetForkBlocks = ForkBlocks{

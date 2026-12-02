@@ -387,9 +387,9 @@ func TestStartVotingHeightUpperBound(t *testing.T) {
 		delay     int64
 		wantError bool
 	}{
-		{name: "before_btip61", height: 499_999, delay: maxDelay + 1},
-		{name: "btip61_max_delay", height: 500_000, delay: maxDelay},
-		{name: "btip61_over_max_delay", height: 500_000, delay: maxDelay + 1, wantError: true},
+		{name: "before_btip61", height: 999_999, delay: maxDelay + 1},
+		{name: "btip61_max_delay", height: 1_000_000, delay: maxDelay},
+		{name: "btip61_over_max_delay", height: 1_000_000, delay: maxDelay + 1, wantError: true},
 	} {
 		start := test.height + test.delay
 		tx := web3.NewTrxProposal(
@@ -504,7 +504,7 @@ func TestValidateUpgradeProposal(t *testing.T) {
 		errMsg     string
 		handled    bool
 	}{
-		{name: "before_btip64", chainID: "0xbea701", height: 499_999, options: [][]byte{[]byte("not json")}},
+		{name: "before_btip64", chainID: "0xbea701", height: 999_999, options: [][]byte{[]byte("not json")}},
 		{name: "valid", chainID: config.ChainIdHex(), height: 10, options: [][]byte{upgradeOption(t, "v2", 100)}, handled: true},
 		{name: "two_options", chainID: config.ChainIdHex(), height: 10, options: [][]byte{upgradeOption(t, "v2", 100), upgradeOption(t, "v3", 100)}, errMsg: "upgrade proposal must have exactly one option"},
 		{name: "invalid_json", chainID: config.ChainIdHex(), height: 10, options: [][]byte{[]byte("not json")}, errMsg: xerrors.ErrInvalidTrxPayloadParams.Error()},
@@ -563,7 +563,7 @@ func TestApplyUpgradeProposal(t *testing.T) {
 		status     string
 		reserved   bool
 	}{
-		{name: "before_btip64", chainID: "0xbea701", height: 499_999, option: upgradeOption(t, "v2", 600_000), status: "applied"},
+		{name: "before_btip64", chainID: "0xbea701", height: 999_999, option: upgradeOption(t, "v2", 1_100_000), status: "applied"},
 		{name: "valid", chainID: config.ChainIdHex(), height: 10, option: upgradeOption(t, "v2", 100), status: "applied", reserved: true},
 		{name: "invalid_json", chainID: config.ChainIdHex(), height: 10, option: []byte("not json"), status: "rejected"},
 		{name: "invalid_option", chainID: config.ChainIdHex(), height: 10, option: upgradeOption(t, "v 2", 100), status: "rejected"},

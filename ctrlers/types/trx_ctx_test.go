@@ -400,11 +400,11 @@ func Test_TrxContext_EventRoot_ForkBoundaries(t *testing.T) {
 		{194_849, legacyRoot},
 		{194_850, btip27Root},
 		{194_851, btip27Root},
-		{499_999, btip27Root},
-		{500_000, btip48Root},
-		{500_001, btip48Root},
+		{999_999, btip27Root},
+		{1_000_000, btip48Root},
+		{1_000_001, btip48Root},
 		// Revisit older heights to catch any sticky, process-wide fork selection.
-		{499_999, btip27Root},
+		{999_999, btip27Root},
 		{194_849, legacyRoot},
 	}
 	for _, tt := range tests {
@@ -476,7 +476,7 @@ func Test_TrxContext_EventRootBTIP48(t *testing.T) {
 				}
 			}
 			txctx := &ctrlertypes.TrxContext{
-				BlockContext: ctrlertypes.TempBlockContext("0xbea701", 500_000, time.Now(), govMock, acctMock, nil, nil, nil, nil),
+				BlockContext: ctrlertypes.TempBlockContext("0xbea701", 1_000_000, time.Now(), govMock, acctMock, nil, nil, nil, nil),
 				Events:       events,
 			}
 			tree, root := txctx.EventRoot()

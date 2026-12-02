@@ -192,8 +192,8 @@ func TestLedgerVersionAt(t *testing.T) {
 		want    LedgerVersion
 	}{
 		{chainID: "0xbea701", height: 0, want: LedgerV1},
-		{chainID: "0xbea701", height: 499_999, want: LedgerV1},
-		{chainID: "0xbea701", height: 500_000, want: LedgerV2},
+		{chainID: "0xbea701", height: 999_999, want: LedgerV1},
+		{chainID: "0xbea701", height: 1_000_000, want: LedgerV2},
 		{chainID: "0xbea700", height: 0, want: LedgerV2},
 		{chainID: "unregistered", height: 0, want: LedgerV2},
 	}

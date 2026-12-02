@@ -23,8 +23,8 @@ func Test_BeginBlock_LedgerVersion(t *testing.T) {
 		errMsg   string
 		versions []int64
 	}{
-		{name: "before_btip64", chainID: "0xbea701", height: 499_999},
-		{name: "activation_testnet", chainID: "0xbea701", height: 500_000, versions: []int64{500_000, 500_001}},
+		{name: "before_btip64", chainID: "0xbea701", height: 999_999},
+		{name: "activation_testnet", chainID: "0xbea701", height: 1_000_000, versions: []int64{1_000_000, 1_000_001}},
 		{name: "activation_non_testnet", chainID: testChainID, height: 1, versions: []int64{1, 2}},
 		{name: "empty_ledger_after_activation", chainID: testChainID, height: 2, errMsg: "upgrade ledger is empty"},
 	} {
