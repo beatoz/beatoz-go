@@ -92,9 +92,9 @@ func Test_QueryEth(t *testing.T) {
 
 	input := []byte{0x01, 0x02, 0x03, 0x04}
 	// Dispatch compatibility cases through the same legacy/Ethereum split as the node.
-	query := func(req abcitypes.RequestQuery) ([]byte, xerrors.XError) {
+	query := func(req abcitypes.RequestQuery, limit int64) ([]byte, xerrors.XError) {
 		if req.Path == "eth_call" || req.Path == "eth_estimateGas" {
-			return ctrler.QueryEth(req)
+			return ctrler.QueryEth(req, limit)
 		}
 		return ctrler.Query(req)
 	}
@@ -106,14 +106,14 @@ func Test_QueryEth(t *testing.T) {
 			})
 			require.NoError(t, xerr)
 			value, xerr := ctrler.QueryEth(abcitypes.RequestQuery{
-				Path: "eth_call", Data: ethQueryTestData(from, to, new(big.Int), input, uint64(blockGasLimit)), Height: height,
-			})
+				Path: "eth_call", Data: ethQueryTestData(from, to, new(big.Int), input, 0), Height: height,
+			}, blockGasLimit)
 			require.NoError(t, xerr)
 			require.JSONEq(t, string(legacy), string(value))
 		}
 		value, xerr := ctrler.QueryEth(abcitypes.RequestQuery{
-			Path: "eth_call", Data: ethQueryTestData(from, echoAddr, new(big.Int), input, uint64(blockGasLimit)),
-		})
+			Path: "eth_call", Data: ethQueryTestData(from, echoAddr, new(big.Int), input, 0), Height: height,
+		}, blockGasLimit)
 		require.NoError(t, xerr)
 		var result ctrlertypes.VMCallResult
 		require.NoError(t, jsonx.Unmarshal(value, &result))
@@ -122,8 +122,8 @@ func Test_QueryEth(t *testing.T) {
 
 	t.Run("short_data", func(t *testing.T) {
 		for _, path := range []string{"eth_call", "eth_estimateGas"} {
-			for _, size := range []int{0, 19, 39, 40, 71, 72, 79, 80, 87, 88, 107, 108, 115} {
-				value, xerr := ctrler.QueryEth(abcitypes.RequestQuery{Path: path, Data: make([]byte, size), Height: height})
+			for _, size := range []int{0, 19, 39, 40, 71, 72, 79, 80, 87, 88, 107} {
+				value, xerr := ctrler.QueryEth(abcitypes.RequestQuery{Path: path, Data: make([]byte, size), Height: height}, blockGasLimit)
 				require.Nil(t, value)
 				require.EqualError(t, xerr, fmt.Sprintf("invalid %s query data length: %d", path, size))
 			}
@@ -132,9 +132,8 @@ func Test_QueryEth(t *testing.T) {
 
 	t.Run("call_gas_limit", func(t *testing.T) {
 		for _, gasLimit := range []uint64{0, 100_000, math.MaxUint64, 21_064} {
-			data := ethQueryTestData(from, echoAddr, new(big.Int), input, uint64(blockGasLimit))
-			binary.BigEndian.PutUint64(data[72:80], gasLimit)
-			value, xerr := ctrler.QueryEth(abcitypes.RequestQuery{Path: "eth_call", Data: data, Height: height})
+			data := ethQueryTestData(from, echoAddr, new(big.Int), input, gasLimit)
+			value, xerr := ctrler.QueryEth(abcitypes.RequestQuery{Path: "eth_call", Data: data, Height: height}, blockGasLimit)
 			require.NoError(t, xerr)
 			var result ctrlertypes.VMCallResult
 			require.NoError(t, jsonx.Unmarshal(value, &result))
@@ -150,11 +149,10 @@ func Test_QueryEth(t *testing.T) {
 
 	t.Run("block_context", func(t *testing.T) {
 		const blockTime = 1_700_000_123
-		data := ethQueryTestData(from, contextAddr, new(big.Int), nil, uint64(blockGasLimit))
-		binary.BigEndian.PutUint64(data[72:80], 100_000)
+		data := ethQueryTestData(from, contextAddr, new(big.Int), nil, 100_000)
 		binary.BigEndian.PutUint64(data[80:88], blockTime)
 		copy(data[88:108], coinbase[:])
-		value, xerr := ctrler.QueryEth(abcitypes.RequestQuery{Path: "eth_call", Data: data, Height: height})
+		value, xerr := ctrler.QueryEth(abcitypes.RequestQuery{Path: "eth_call", Data: data, Height: height}, blockGasLimit)
 		require.NoError(t, xerr)
 		var result ctrlertypes.VMCallResult
 		require.NoError(t, jsonx.Unmarshal(value, &result))
@@ -169,9 +167,8 @@ func Test_QueryEth(t *testing.T) {
 	t.Run("call_gas_ceiling", func(t *testing.T) {
 		const ceiling int64 = 30_000
 		for _, gasLimit := range []uint64{0, 25_000, uint64(ceiling), uint64(ceiling) + 1, math.MaxUint64} {
-			data := ethQueryTestData(from, loopAddr, new(big.Int), nil, uint64(ceiling))
-			binary.BigEndian.PutUint64(data[72:80], gasLimit)
-			value, xerr := ctrler.QueryEth(abcitypes.RequestQuery{Path: "eth_call", Data: data, Height: height})
+			data := ethQueryTestData(from, loopAddr, new(big.Int), nil, gasLimit)
+			value, xerr := ctrler.QueryEth(abcitypes.RequestQuery{Path: "eth_call", Data: data, Height: height}, ceiling)
 			require.NoError(t, xerr)
 			var result ctrlertypes.VMCallResult
 			require.NoError(t, jsonx.Unmarshal(value, &result))
@@ -188,9 +185,8 @@ func Test_QueryEth(t *testing.T) {
 	t.Run("estimate_gas_ceiling", func(t *testing.T) {
 		for _, ceiling := range []int64{20_000, 30_000} {
 			for _, gasLimit := range []uint64{0, 1, params.TxGas - 1, uint64(ceiling), uint64(ceiling) + 1, math.MaxUint64} {
-				data := ethQueryTestData(from, loopAddr, new(big.Int), nil, uint64(ceiling))
-				binary.BigEndian.PutUint64(data[72:80], gasLimit)
-				value, xerr := ctrler.QueryEth(abcitypes.RequestQuery{Path: "eth_estimateGas", Data: data, Height: height})
+				data := ethQueryTestData(from, loopAddr, new(big.Int), nil, gasLimit)
+				value, xerr := ctrler.QueryEth(abcitypes.RequestQuery{Path: "eth_estimateGas", Data: data, Height: height}, ceiling)
 				require.NoError(t, xerr)
 				var result ctrlertypes.VMCallResult
 				require.NoError(t, jsonx.Unmarshal(value, &result))
@@ -202,10 +198,10 @@ func Test_QueryEth(t *testing.T) {
 
 	t.Run("invalid_gas_ceiling", func(t *testing.T) {
 		for _, path := range []string{"eth_call", "eth_estimateGas"} {
-			for _, ceiling := range []uint64{0, math.MaxInt64 + 1, math.MaxUint64} {
+			for _, ceiling := range []int64{0, -1, math.MinInt64} {
 				value, xerr := ctrler.QueryEth(abcitypes.RequestQuery{
-					Path: path, Data: ethQueryTestData(from, echoAddr, new(big.Int), nil, ceiling), Height: height,
-				})
+					Path: path, Data: ethQueryTestData(from, echoAddr, new(big.Int), nil, 0), Height: height,
+				}, ceiling)
 				require.Nil(t, value)
 				require.EqualError(t, xerr, fmt.Sprintf("invalid block gas limit: %d", ceiling))
 			}
@@ -215,9 +211,8 @@ func Test_QueryEth(t *testing.T) {
 	t.Run("estimate_gas_limit", func(t *testing.T) {
 		var estimate int64
 		for _, gasLimit := range []uint64{0, 1, params.TxGas - 1, 100_000, math.MaxUint64, 21_064, 21_000} {
-			data := ethQueryTestData(from, echoAddr, new(big.Int), input, uint64(blockGasLimit))
-			binary.BigEndian.PutUint64(data[72:80], gasLimit)
-			value, xerr := ctrler.QueryEth(abcitypes.RequestQuery{Path: "eth_estimateGas", Data: data, Height: height})
+			data := ethQueryTestData(from, echoAddr, new(big.Int), input, gasLimit)
+			value, xerr := ctrler.QueryEth(abcitypes.RequestQuery{Path: "eth_estimateGas", Data: data, Height: height}, blockGasLimit)
 			require.NoError(t, xerr)
 			var result ctrlertypes.VMCallResult
 			require.NoError(t, jsonx.Unmarshal(value, &result))
@@ -286,9 +281,9 @@ func Test_QueryEth(t *testing.T) {
 		for _, path := range []string{"vm_estimate_gas", "eth_estimateGas"} {
 			data, want := queryTestData(from, refundAddr, refundInput), legacy.UsedGas
 			if path == "eth_estimateGas" {
-				data, want = ethQueryTestData(from, refundAddr, new(big.Int), refundInput, uint64(blockGasLimit)), estimate
+				data, want = ethQueryTestData(from, refundAddr, new(big.Int), refundInput, 0), estimate
 			}
-			value, xerr := query(abcitypes.RequestQuery{Path: path, Data: data, Height: height})
+			value, xerr := query(abcitypes.RequestQuery{Path: path, Data: data, Height: height}, blockGasLimit)
 			require.NoError(t, xerr)
 			var result ctrlertypes.VMCallResult
 			require.NoError(t, jsonx.Unmarshal(value, &result))
@@ -310,11 +305,10 @@ func Test_QueryEth(t *testing.T) {
 		require.Zero(t, estimate)
 		require.ErrorIs(t, result.Err, vm.ErrExecutionReverted)
 		for _, gasLimit := range []uint64{0, 100_000} {
-			data := ethQueryTestData(from, revertAddr, new(big.Int), nil, uint64(blockGasLimit))
-			binary.BigEndian.PutUint64(data[72:80], gasLimit)
+			data := ethQueryTestData(from, revertAddr, new(big.Int), nil, gasLimit)
 			value, xerr := ctrler.QueryEth(abcitypes.RequestQuery{
 				Path: "eth_estimateGas", Data: data, Height: height,
-			})
+			}, blockGasLimit)
 			require.NoError(t, xerr)
 			var decoded ctrlertypes.VMCallResult
 			require.NoError(t, jsonx.Unmarshal(value, &decoded))
@@ -448,9 +442,9 @@ func Test_QueryEth(t *testing.T) {
 				data := queryTestData(fundedFrom, types.ZeroAddress(), input)
 				isEth := path == "eth_call" || path == "eth_estimateGas"
 				if isEth {
-					data = ethQueryTestData(fundedFrom, types.ZeroAddress(), amount, input, uint64(blockGasLimit))
+					data = ethQueryTestData(fundedFrom, types.ZeroAddress(), amount, input, 0)
 				}
-				value, xerr := query(abcitypes.RequestQuery{Path: path, Data: data, Height: height})
+				value, xerr := query(abcitypes.RequestQuery{Path: path, Data: data, Height: height}, blockGasLimit)
 				if isEth {
 					require.NoError(t, xerr)
 					var result ctrlertypes.VMCallResult
@@ -467,8 +461,8 @@ func Test_QueryEth(t *testing.T) {
 	t.Run("ethereum_value", func(t *testing.T) {
 		for _, path := range []string{"eth_call", "eth_estimateGas"} {
 			value, xerr := ctrler.QueryEth(abcitypes.RequestQuery{
-				Path: path, Data: ethQueryTestData(fundedFrom, valueAddr, big.NewInt(3), nil, uint64(blockGasLimit)), Height: height,
-			})
+				Path: path, Data: ethQueryTestData(fundedFrom, valueAddr, big.NewInt(3), nil, 0), Height: height,
+			}, blockGasLimit)
 			require.NoError(t, xerr)
 			var result ctrlertypes.VMCallResult
 			require.NoError(t, jsonx.Unmarshal(value, &result))
@@ -481,8 +475,8 @@ func Test_QueryEth(t *testing.T) {
 			}
 
 			value, xerr = ctrler.QueryEth(abcitypes.RequestQuery{
-				Path: path, Data: ethQueryTestData(from, valueAddr, big.NewInt(1), nil, uint64(blockGasLimit)), Height: height,
-			})
+				Path: path, Data: ethQueryTestData(from, valueAddr, big.NewInt(1), nil, 0), Height: height,
+			}, blockGasLimit)
 			require.NoError(t, xerr)
 			result = ctrlertypes.VMCallResult{}
 			require.NoError(t, jsonx.Unmarshal(value, &result))
@@ -523,9 +517,9 @@ func Test_QueryEth(t *testing.T) {
 			go func() {
 				data := queryTestData(from, loopAddr, nil)
 				if path == "eth_call" || path == "eth_estimateGas" {
-					data = ethQueryTestData(from, loopAddr, new(big.Int), nil, math.MaxInt64)
+					data = ethQueryTestData(from, loopAddr, new(big.Int), nil, 0)
 				}
-				value, xerr := query(abcitypes.RequestQuery{Path: path, Data: data, Height: height})
+				value, xerr := query(abcitypes.RequestQuery{Path: path, Data: data, Height: height}, math.MaxInt64)
 				resultCh <- queryResult{value, xerr}
 			}()
 
@@ -568,13 +562,18 @@ func Test_QueryEthHistoricalGasLimit(t *testing.T) {
 		require.NoError(t, xerr)
 		require.Equal(t, height, committed)
 	}
-	for _, requested := range []int64{1, 2, 0, -1} {
-		height := requested
-		if height <= 0 {
-			height = 2
+	for _, height := range []int64{0, -1} {
+		for _, path := range []string{"eth_call", "eth_estimateGas"} {
+			data := ethQueryTestData(from, contextAddr, new(big.Int), nil, 0)
+			value, xerr := ctrler.QueryEth(abcitypes.RequestQuery{Path: path, Data: data, Height: height}, limits[2])
+			require.Nil(t, value)
+			require.Error(t, xerr)
+			require.Equal(t, xerrors.ErrCodeQuery, xerr.Code())
 		}
-		data := ethQueryTestData(from, contextAddr, new(big.Int), nil, uint64(limits[height]))
-		value, xerr := ctrler.QueryEth(abcitypes.RequestQuery{Path: "eth_call", Data: data, Height: requested})
+	}
+	for _, height := range []int64{1, 2} {
+		data := ethQueryTestData(from, contextAddr, new(big.Int), nil, 0)
+		value, xerr := ctrler.QueryEth(abcitypes.RequestQuery{Path: "eth_call", Data: data, Height: height}, limits[height])
 		require.NoError(t, xerr)
 		var result ctrlertypes.VMCallResult
 		require.NoError(t, jsonx.Unmarshal(value, &result))
@@ -585,9 +584,8 @@ func Test_QueryEthHistoricalGasLimit(t *testing.T) {
 		require.Equal(t, height, new(big.Int).SetBytes(result.ReturnData[64:]).Int64())
 		for _, path := range []string{"eth_call", "eth_estimateGas"} {
 			for _, gas := range []uint64{0, 25_000, math.MaxUint64} {
-				data := ethQueryTestData(from, loopAddr, new(big.Int), nil, uint64(limits[height]))
-				binary.BigEndian.PutUint64(data[72:80], gas)
-				value, xerr := ctrler.QueryEth(abcitypes.RequestQuery{Path: path, Data: data, Height: requested})
+				data := ethQueryTestData(from, loopAddr, new(big.Int), nil, gas)
+				value, xerr := ctrler.QueryEth(abcitypes.RequestQuery{Path: path, Data: data, Height: height}, limits[height])
 				require.NoError(t, xerr)
 				var result ctrlertypes.VMCallResult
 				require.NoError(t, jsonx.Unmarshal(value, &result))
@@ -616,9 +614,13 @@ func (handler *queryTestDelayedAccountHandler) SimuAcctCtrlerAt(height int64) (c
 	return handler.IAccountHandler.SimuAcctCtrlerAt(height)
 }
 
-func ethQueryTestData(from, to types.Address, value *big.Int, input []byte, blockGasLimit uint64) []byte {
-	data := queryTestData(from, to, value.FillBytes(make([]byte, 32)))
-	data = append(data, make([]byte, 44)...)
-	binary.BigEndian.PutUint64(data[108:116], blockGasLimit)
-	return append(data, input...)
+func ethQueryTestData(from, to types.Address, value *big.Int, input []byte, gas uint64) []byte {
+	request := ctrlertypes.EthCallRequest{
+		From: common.BytesToAddress(from),
+		To:   common.BytesToAddress(to),
+		Gas:  gas,
+		Data: input,
+	}
+	value.FillBytes(request.Value[:])
+	return request.Encode()
 }

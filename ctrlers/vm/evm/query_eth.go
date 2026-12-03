@@ -2,10 +2,8 @@ package evm
 
 import (
 	"context"
-	"encoding/binary"
 	"errors"
 	"fmt"
-	"math"
 	"math/big"
 
 	ctrlertypes "github.com/beatoz/beatoz-go/ctrlers/types"
@@ -19,31 +17,19 @@ import (
 	abcitypes "github.com/tendermint/tendermint/abci/types"
 )
 
-func (ctrler *EVMCtrler) QueryEth(req abcitypes.RequestQuery) ([]byte, xerrors.XError) {
-	gasOffset := types.AddrSize*2 + common.HashLength
-	timeOffset := gasOffset + 8
-	coinbaseOffset := timeOffset + 8
-	blockGasOffset := coinbaseOffset + types.AddrSize
-	dataOffset := blockGasOffset + 8
-	if len(req.Data) < dataOffset {
+func (ctrler *EVMCtrler) QueryEth(req abcitypes.RequestQuery, blockGasLimit int64) ([]byte, xerrors.XError) {
+	if req.Height <= 0 {
+		return nil, xerrors.ErrQuery.Wrapf("invalid query height: %d", req.Height)
+	}
+	call, ok := ctrlertypes.DecodeEthCallRequest(req.Data)
+	if !ok {
 		return nil, xerrors.From(fmt.Errorf("invalid %s query data length: %d", req.Path, len(req.Data)))
 	}
-	blockGasLimit := binary.BigEndian.Uint64(req.Data[blockGasOffset:dataOffset])
-	if blockGasLimit == 0 || blockGasLimit > math.MaxInt64 {
+	if blockGasLimit <= 0 {
 		return nil, xerrors.From(fmt.Errorf("invalid block gas limit: %d", blockGasLimit))
 	}
-	value := new(big.Int).SetBytes(req.Data[types.AddrSize*2 : gasOffset])
-	gasLimit := binary.BigEndian.Uint64(req.Data[gasOffset:timeOffset])
-	blockTime := int64(binary.BigEndian.Uint64(req.Data[timeOffset:coinbaseOffset]))
-	coinbase := common.BytesToAddress(req.Data[coinbaseOffset:blockGasOffset])
-	from := req.Data[:types.AddrSize]
-	to := req.Data[types.AddrSize : types.AddrSize*2]
-	data := req.Data[dataOffset:]
-	height := req.Height
-
-	if height <= 0 {
-		height = ctrler.lastBlockHeight
-	}
+	value := new(big.Int).SetBytes(call.Value[:])
+	gasLimit := call.Gas
 
 	var (
 		gasUsed uint64
@@ -51,12 +37,12 @@ func (ctrler *EVMCtrler) QueryEth(req abcitypes.RequestQuery) ([]byte, xerrors.X
 		xerr    xerrors.XError
 	)
 	if req.Path == "eth_estimateGas" {
-		gasUsed, execRet, xerr = ctrler.estimateGas(from, to, value, data, height, blockTime, gasLimit, int64(blockGasLimit), coinbase)
+		gasUsed, execRet, xerr = ctrler.estimateGas(call.From[:], call.To[:], value, call.Data, req.Height, call.BlockTime, gasLimit, blockGasLimit, call.Coinbase)
 	} else {
-		if gasLimit == 0 || gasLimit > blockGasLimit {
-			gasLimit = blockGasLimit
+		if gasLimit == 0 || gasLimit > uint64(blockGasLimit) {
+			gasLimit = uint64(blockGasLimit)
 		}
-		execRet, xerr = ctrler.ethCallVM(context.Background(), from, to, value, data, height, blockTime, gasLimit, int64(blockGasLimit), coinbase)
+		execRet, xerr = ctrler.ethCallVM(context.Background(), call.From[:], call.To[:], value, call.Data, req.Height, call.BlockTime, gasLimit, blockGasLimit, call.Coinbase)
 		if xerr == nil {
 			gasUsed = execRet.UsedGas
 		}
@@ -84,13 +70,12 @@ func (ctrler *EVMCtrler) QueryEth(req abcitypes.RequestQuery) ([]byte, xerrors.X
 }
 
 func (ctrler *EVMCtrler) QueryStorageAt(req abcitypes.RequestQuery) ([]byte, xerrors.XError) {
-	if len(req.Data) != types.AddrSize+common.HashLength {
+	storage, ok := ctrlertypes.DecodeEthStorageRequest(req.Data)
+	if !ok {
 		return nil, xerrors.From(fmt.Errorf("invalid eth_getStorageAt query data length: %d", len(req.Data)))
 	}
 
-	addr := types.Address(req.Data[:types.AddrSize])
-	slot := common.BytesToHash(req.Data[types.AddrSize:])
-	value, xerr := ctrler.GetStorageAt(addr, slot, req.Height)
+	value, xerr := ctrler.GetStorageAt(storage.Address[:], storage.Slot, req.Height)
 	if xerr != nil {
 		return nil, xerr
 	}

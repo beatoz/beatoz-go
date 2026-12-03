@@ -93,7 +93,17 @@ func (ctrler *BeatozApp) Query(req abcitypes.RequestQuery) abcitypes.ResponseQue
 	case "vm_call", "vm_estimate_gas":
 		response.Value, xerr = ctrler.vmCtrler.Query(req)
 	case "eth_call", "eth_estimateGas":
-		response.Value, xerr = ctrler.vmCtrler.QueryEth(req)
+		if req.Height < 0 {
+			req.Height = ctrler.lastBlockCtx.Height()
+			response.Height = req.Height
+		}
+		var blockGasLimit int64
+		blockGasLimit, xerr = ctrler.govCtrler.BlockGasLimitAt(req.Height)
+		if xerr != nil {
+			response.Codespace = "gov_params"
+			break
+		}
+		response.Value, xerr = ctrler.vmCtrler.QueryEth(req, blockGasLimit)
 	case "eth_getStorageAt":
 		response.Value, xerr = ctrler.vmCtrler.QueryStorageAt(req)
 	case "txn":

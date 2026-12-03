@@ -569,6 +569,7 @@ func (ctrler *BeatozApp) asyncExecTrxContextBTIP35(txctx *ctrlertypes.TrxContext
 			{Key: []byte(ctrlertypes.EVENT_ATTR_AMOUNT), Value: []byte(txctx.Tx.Amount.Dec()), Index: false},
 		},
 	})
+	ethHashAttr := appendEthHashEventAttribute(txctx)
 
 	xerr := ctrler.txExecutor.ExecuteSync(txctx)
 	if xerr == nil || types.IsBTIP45(txctx.ChainID(), txctx.Height()) {
@@ -579,12 +580,17 @@ func (ctrler *BeatozApp) asyncExecTrxContextBTIP35(txctx *ctrlertypes.TrxContext
 		xerr = xerrors.ErrDeliverTx.Wrap(xerr)
 		ctrler.logger.Error("asyncExecTrxContextBTIP35", "error", xerr)
 
-		return &abcitypes.ResponseDeliverTx{
+		resp := &abcitypes.ResponseDeliverTx{
 			Code:      xerr.Code(),
 			Log:       xerr.Error(),
 			GasWanted: txctx.Tx.Gas,
 			GasUsed:   txctx.GasUsed,
 		}
+		if ethHashAttr != nil && txctx.GasUsed > 0 {
+			txctx.Events = []abcitypes.Event{{Type: "tx", Attributes: []abcitypes.EventAttribute{*ethHashAttr}}}
+			resp.Events = txctx.Events
+		}
+		return resp
 	}
 
 	_, evtRoot := txctx.EventRoot()
@@ -613,6 +619,9 @@ func (ctrler *BeatozApp) _asyncExecTrxContext(txctx *ctrlertypes.TrxContext) *ab
 			},
 		})
 
+		if txctx.GasUsed > 0 {
+			appendEthHashEventAttribute(txctx)
+		}
 		_, evtRoot := txctx.EventRoot()
 		return &abcitypes.ResponseDeliverTx{
 			Code:      xerr.Code(),
@@ -639,6 +648,7 @@ func (ctrler *BeatozApp) _asyncExecTrxContext(txctx *ctrlertypes.TrxContext) *ab
 			},
 		})
 
+		appendEthHashEventAttribute(txctx)
 		_, evtRoot := txctx.EventRoot()
 		return &abcitypes.ResponseDeliverTx{
 			Code:      abcitypes.CodeTypeOK,
@@ -648,6 +658,20 @@ func (ctrler *BeatozApp) _asyncExecTrxContext(txctx *ctrlertypes.TrxContext) *ab
 			Events:    txctx.Events,
 		}
 	}
+}
+
+func appendEthHashEventAttribute(txctx *ctrlertypes.TrxContext) *abcitypes.EventAttribute {
+	event := txctx.LastEventOfType("tx")
+	if event == nil {
+		return nil
+	}
+	hash, xerr := ctrlertypes.EthHash(txctx.Tx)
+	if xerr != nil || hash == nil {
+		return nil
+	}
+	attr := ctrlertypes.EthHashEventAttribute(hash)
+	event.Attributes = append(event.Attributes, attr)
+	return &attr
 }
 
 func (ctrler *BeatozApp) EndBlock(req abcitypes.RequestEndBlock) abcitypes.ResponseEndBlock {
