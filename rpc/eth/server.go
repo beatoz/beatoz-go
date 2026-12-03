@@ -1,84 +1,101 @@
 package eth
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
-	"os"
 	"strings"
-	"sync"
 	"time"
 
-	"github.com/rs/cors"
+	"github.com/beatoz/beatoz-go/cmd/config"
+	"golang.org/x/net/netutil"
 )
 
-func newEthRPCHandler(corsOrigins []string) (http.Handler, error) {
-	server, err := newEthRPCServer()
+const (
+	// batchItemLimit caps requests per batch (go-ethereum defaults to 1000).
+	// Queries share the ABCI lock with block execution.
+	batchItemLimit = 100
+	// batchResponseSizeLimit caps batch response bytes (go-ethereum defaults to 25 * 1000 * 1000 bytes).
+	batchResponseSizeLimit = 10 << 20
+	// httpBodyLimit caps request body bytes, matching go-ethereum's 5 * 1024 * 1024 bytes.
+	httpBodyLimit = 5 << 20
+	// httpHeaderLimit caps HTTP request header bytes.
+	httpHeaderLimit = 32 << 10
+	// ethMaxLogBlocks caps the inclusive block span of a log query.
+	ethMaxLogBlocks = 1024
+	// ethMaxQueryLogs caps the number of matching logs in one response.
+	ethMaxQueryLogs = 10000
+	// shutdownTimeout bounds how long active requests can drain during shutdown.
+	shutdownTimeout = 5 * time.Second
+)
+
+// HTTPServer owns the bound listener, including the interval before Serve.
+type HTTPServer struct {
+	server   *http.Server
+	listener net.Listener
+	cancel   context.CancelFunc
+}
+
+// BindHTTPServer reserves the configured address without accepting requests.
+// An empty listen address returns a nil server.
+func BindHTTPServer(settings config.EthRPCConfig) (*HTTPServer, error) {
+	if settings.ListenAddress == "" {
+		return nil, nil
+	}
+	if err := settings.NormalizeAndValidate(); err != nil {
+		return nil, err
+	}
+	handler, err := newEthRPCHandler(settings.CORSAllowedOrigins)
 	if err != nil {
 		return nil, err
 	}
 
-	var handler http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/" {
-			http.NotFound(w, r)
-			return
-		}
-		server.ServeHTTP(w, r)
-	})
-	if len(corsOrigins) > 0 {
-		handler = cors.New(cors.Options{
-			AllowedOrigins: corsOrigins,
-			AllowedMethods: []string{http.MethodPost, http.MethodOptions},
-			AllowedHeaders: []string{"Content-Type"},
-		}).Handler(handler)
-	}
-	return handler, nil
-}
-
-func startEthServer(laddr string, corsOrigins []string) (*http.Server, net.Listener, error) {
-	handler, err := newEthRPCHandler(corsOrigins)
+	listener, err := net.Listen("tcp", strings.TrimPrefix(settings.ListenAddress, "tcp://"))
 	if err != nil {
-		return nil, nil, err
+		return nil, fmt.Errorf("eth_rpc.laddr: listen on %q: %w", settings.ListenAddress, err)
 	}
-	listener, err := net.Listen("tcp", strings.TrimPrefix(laddr, "tcp://"))
+	base, cancel := context.WithCancel(context.Background())
+	return &HTTPServer{
+		server: &http.Server{
+			Handler:                      handler,
+			ReadHeaderTimeout:            10 * time.Second,
+			ReadTimeout:                  30 * time.Second,
+			WriteTimeout:                 30 * time.Second,
+			IdleTimeout:                  30 * time.Second, // Idle keep-alive connections count against max_open_connections.
+			MaxHeaderBytes:               httpHeaderLimit,
+			DisableGeneralOptionsHandler: true,
+			BaseContext:                  func(net.Listener) context.Context { return base },
+		},
+		listener: netutil.LimitListener(listener, settings.MaxOpenConnections),
+		cancel:   cancel,
+	}, nil
+}
+
+func (s *HTTPServer) Addr() net.Addr { return s.listener.Addr() }
+
+func (s *HTTPServer) Serve() error {
+	err := s.server.Serve(s.listener)
+	if errors.Is(err, http.ErrServerClosed) {
+		return nil
+	}
+	return err
+}
+
+// Shutdown drains requests before cancelling their contexts and closing any
+// remaining connections. It also releases a listener that never entered Serve.
+func (s *HTTPServer) Shutdown() error {
+	ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	defer cancel()
+
+	err := s.server.Shutdown(ctx)
+	s.cancel()
 	if err != nil {
-		return nil, nil, err
+		err = errors.Join(err, s.server.Close())
 	}
-	server := &http.Server{
-		Handler:           handler,
-		ReadHeaderTimeout: 10 * time.Second,
-		ReadTimeout:       30 * time.Second,
-		WriteTimeout:      30 * time.Second,
-		IdleTimeout:       120 * time.Second,
+	if closeErr := s.listener.Close(); closeErr != nil && !errors.Is(closeErr, net.ErrClosed) {
+		err = errors.Join(err, closeErr)
 	}
-	go server.Serve(listener)
-	return server, listener, nil
-}
-
-func parseEthCORSOrigins(value string) []string {
-	var origins []string
-	for _, origin := range strings.Split(value, ",") {
-		if origin = strings.TrimSpace(origin); origin != "" {
-			origins = append(origins, origin)
-		}
-	}
-	return origins
-}
-
-var ethServerOnce sync.Once
-
-// R2 has no config.toml integration or graceful shutdown yet. Tendermint RPC must
-// be enabled to install tmrpccore's environment; earlier requests hit a recovered panic.
-func StartServerFromEnv() {
-	ethServerOnce.Do(func() {
-		laddr := os.Getenv("BEATOZ_ETH_RPC_LADDR")
-		if laddr == "" {
-			return
-		}
-		_, listener, err := startEthServer(laddr, parseEthCORSOrigins(os.Getenv("BEATOZ_ETH_RPC_CORS")))
-		if err != nil {
-			panic(fmt.Errorf("eth rpc: listen %s: %w", laddr, err))
-		}
-		fmt.Fprintf(os.Stderr, "eth rpc: listening on %s\n", listener.Addr())
-	})
+	return err
 }

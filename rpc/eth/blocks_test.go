@@ -2,15 +2,21 @@ package eth
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"math"
+	"math/big"
 	"strings"
 	"testing"
 	"time"
 
 	ctrlertypes "github.com/beatoz/beatoz-go/ctrlers/types"
+	"github.com/ethereum/go-ethereum/common"
+	ethtypes "github.com/ethereum/go-ethereum/core/types"
+	"github.com/ethereum/go-ethereum/ethclient"
+	gethrpc "github.com/ethereum/go-ethereum/rpc"
 	"github.com/holiman/uint256"
 	"github.com/stretchr/testify/require"
 	abci "github.com/tendermint/tendermint/abci/types"
@@ -60,7 +66,7 @@ func TestFormatEthBlockEmpty(t *testing.T) {
 		want := map[string]interface{}{
 			"number": "0x1", "hash": "0x" + strings.Repeat("aa", 32), "parentHash": zeroHash,
 			"nonce": "0x0000000000000000", "sha3Uncles": "0x1dcc4de8dec75d7aab85b567b6ccd41ad312451b948a7413f0a142fd40d49347",
-			"logsBloom": "0x" + strings.Repeat("00", 256), "transactionsRoot": zeroHash,
+			"logsBloom": "0x" + strings.Repeat("00", 256), "transactionsRoot": ethtypes.EmptyTxsHash.Hex(),
 			"stateRoot": "0x" + strings.Repeat("00", 30) + "1234", "receiptsRoot": zeroHash,
 			"miner": "0x" + strings.Repeat("ab", 20), "difficulty": "0x0", "totalDifficulty": "0x0",
 			"extraData": "0x", "size": ethQuantityUint64(uint64(len(bz))), "gasLimit": "0x7270e00",
@@ -75,6 +81,29 @@ func TestFormatEthBlockEmpty(t *testing.T) {
 		tmEncoded, err := tmjson.Marshal(&raw)
 		require.NoError(t, err)
 		require.JSONEq(t, string(wantJSON), string(tmEncoded))
+	}
+}
+
+func TestEthClientBlockTransactionsRoot(t *testing.T) {
+	_, fixture := ethTestRPCHandler(t)
+	server, err := newEthRPCServer()
+	require.NoError(t, err)
+	defer server.Stop()
+	client := ethclient.NewClient(gethrpc.DialInProc(server))
+	defer client.Close()
+
+	fixture.blocks[10].Block.Txs = nil
+	for _, height := range []int64{10, 11} {
+		block := fixture.blocks[height].Block
+		block.DataHash = block.Txs.Hash()
+		got, err := client.BlockByNumber(context.Background(), big.NewInt(height))
+		require.NoError(t, err)
+		require.Len(t, got.Transactions(), len(block.Txs))
+		want := common.BytesToHash(block.DataHash)
+		if len(block.Txs) == 0 {
+			want = ethtypes.EmptyTxsHash
+		}
+		require.Equal(t, want, got.TxHash())
 	}
 }
 

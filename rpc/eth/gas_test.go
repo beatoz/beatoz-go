@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"net/http"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -11,7 +12,9 @@ import (
 )
 
 func TestParseEthGasParams(t *testing.T) {
-	params, err := parseEthGasParams([]byte(`{"blockGasLimit":"120000000","gasPrice":"48000000000","minTrxGas":"5000"}`))
+	_, f := ethTestRPCHandler(t)
+	f.govValues = map[int64][]byte{10: []byte(`{"blockGasLimit":"120000000","gasPrice":"48000000000","minTrxGas":"5000"}`)}
+	params, err := ethGovParams(ethTMContext(), 10)
 	require.NoError(t, err)
 	require.Equal(t, uint64(120000000), params.blockGasLimit)
 	require.Equal(t, "48000000000", params.gasPrice.String())
@@ -22,7 +25,8 @@ func TestParseEthGasParams(t *testing.T) {
 		`{"blockGasLimit":"1","gasPrice":"-1"}`, `{"blockGasLimit":"1","gasPrice":"+1"}`,
 		`{"blockGasLimit":"1","gasPrice":"0x1"}`, `{"blockGasLimit":"1","gasPrice":null}`,
 	} {
-		_, err := parseEthGasParams([]byte(value))
+		f.govValues[10] = []byte(value)
+		_, err := ethGovParams(ethTMContext(), 10)
 		require.Error(t, err, value)
 	}
 }
@@ -157,6 +161,41 @@ func TestEthServerFeeHistoryParameterTypes(t *testing.T) {
 	response = ethServerRequest(t, handler, "eth_feeHistory", `[1,"latest",[50,null]]`)
 	require.NotNil(t, response.Error)
 	require.Equal(t, -32602, response.Error.Code)
+}
+
+func TestEthFeeHistoryPercentileLimit(t *testing.T) {
+	requests := func(t *testing.T, handler http.Handler, count int) []ethServerTestResponse {
+		t.Helper()
+		values, err := json.Marshal(make([]float64, count))
+		require.NoError(t, err)
+		params := fmt.Sprintf(`[1,"latest",%s]`, values)
+		single := ethServerRequest(t, handler, "eth_feeHistory", params)
+		batch := ethServerPost(t, handler, `[{"jsonrpc":"2.0","id":1,"method":"eth_feeHistory","params":`+params+`}]`)
+		var responses []ethServerTestResponse
+		require.NoError(t, json.Unmarshal(batch, &responses))
+		require.Len(t, responses, 1)
+		return append(responses, single)
+	}
+	t.Run("at_limit", func(t *testing.T) {
+		handler, _ := ethTestRPCHandler(t)
+		for _, response := range requests(t, handler, 100) {
+			require.Nil(t, response.Error)
+			var result ethFeeHistoryResult
+			require.NoError(t, json.Unmarshal(response.Result, &result))
+			require.Len(t, result.Reward, 1)
+			require.Len(t, result.Reward[0], 100)
+		}
+	})
+
+	// Leave the backend uninstalled so even a status read fails the test.
+	server, err := newEthRPCServer()
+	require.NoError(t, err)
+	defer server.Stop()
+	for _, response := range requests(t, server, 101) {
+		require.NotNil(t, response.Error)
+		require.Equal(t, -32602, response.Error.Code)
+		require.Equal(t, "rewardPercentiles must have at most 100 values", response.Error.Message)
+	}
 }
 
 func TestEthServerFeeHistoryMissingBlocks(t *testing.T) {

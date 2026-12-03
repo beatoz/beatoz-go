@@ -1,7 +1,6 @@
 package rpc
 
 import (
-	"github.com/beatoz/beatoz-go/rpc/eth"
 	tmrpccore "github.com/tendermint/tendermint/rpc/core"
 	tmrpccore_server "github.com/tendermint/tendermint/rpc/jsonrpc/server"
 )
@@ -28,5 +27,4 @@ func AddRoutes() {
 	tmrpccore.Routes["txn"] = tmrpccore_server.NewRPCFunc(QueryTxn, "")
 
 	AddEthRoutes()
-	eth.StartServerFromEnv()
 }

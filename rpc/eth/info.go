@@ -6,19 +6,39 @@ import (
 	"math"
 	"math/big"
 	"runtime"
+	"sync"
 
 	"github.com/beatoz/beatoz-go/cmd/version"
 	tmrpccore "github.com/tendermint/tendermint/rpc/core"
 	tmrpctypes "github.com/tendermint/tendermint/rpc/jsonrpc/types"
 )
 
-func ethChainID(ctx *tmrpctypes.Context) (string, error) {
+var ethChainIDCache struct {
+	sync.Mutex
+	value []byte
+}
+
+func ethChainIDBytes(ctx *tmrpctypes.Context) ([]byte, error) {
+	ethChainIDCache.Lock()
+	defer ethChainIDCache.Unlock()
+	if len(ethChainIDCache.value) != 0 {
+		return ethChainIDCache.value, nil
+	}
 	value, err := ethABCIQuery(ctx, "chain_id", nil, 0)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if len(value) == 0 {
-		return "", fmt.Errorf("chain_id returned empty value")
+		return nil, fmt.Errorf("chain_id returned empty value")
+	}
+	ethChainIDCache.value = append([]byte(nil), value...)
+	return ethChainIDCache.value, nil
+}
+
+func ethChainID(ctx *tmrpctypes.Context) (string, error) {
+	value, err := ethChainIDBytes(ctx)
+	if err != nil {
+		return "", err
 	}
 	return ethQuantityBig(new(big.Int).SetBytes(value))
 }
@@ -48,12 +68,9 @@ func ethLatestHeight(ctx *tmrpctypes.Context) (int64, error) {
 }
 
 func ethNetVersion(ctx *tmrpctypes.Context) (string, error) {
-	value, err := ethABCIQuery(ctx, "chain_id", nil, 0)
+	value, err := ethChainIDBytes(ctx)
 	if err != nil {
 		return "", err
-	}
-	if len(value) == 0 {
-		return "", fmt.Errorf("chain_id returned empty value")
 	}
 	return formatNetVersion(value), nil
 }

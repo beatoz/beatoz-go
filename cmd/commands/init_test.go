@@ -51,6 +51,7 @@ func Test_InitConfig(t *testing.T) {
 	config, err := os.ReadFile(filepath.Join(rootConfig.RootDir, "config", "config.toml"))
 	require.NoError(t, err)
 	appConfigSection := []byte("\n# Beatoz application options\n[app]\nquery_timeout = \"2s\"\n")
+	appConfigSection = append(appConfigSection, "\n# Ethereum JSON-RPC over HTTP. An empty listen address disables the server.\n[eth_rpc]\nladdr = \"\"\ncors_allowed_origins = []\nmax_open_connections = 64\n"...)
 	require.Equal(t, append(tmConfig, appConfigSection...), config)
 
 	viper.Reset()

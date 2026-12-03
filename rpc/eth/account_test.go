@@ -60,8 +60,8 @@ func TestEthServerQueryHeightsAndErrors(t *testing.T) {
 		{"eth_getTransactionCount", address, "account"},
 		{"eth_getCode", address, "account"},
 		{"eth_getStorageAt", address + `,"0x1"`, "eth_getStorageAt"},
-		{"eth_call", `{}`, "eth_call"},
-		{"eth_estimateGas", `{}`, "eth_estimateGas"},
+		{"eth_call", `{"input":"0x00"}`, "eth_call"},
+		{"eth_estimateGas", `{"input":"0x00"}`, "eth_estimateGas"},
 	} {
 		t.Run(tt.method, func(t *testing.T) {
 			// These methods belong only to the standalone Ethereum server.
@@ -80,13 +80,13 @@ func TestEthServerQueryHeightsAndErrors(t *testing.T) {
 				if height == 0 && (tt.method == "eth_call" || tt.method == "eth_estimateGas") {
 					height = fixture.appHeight
 				}
-				if tt.method == "eth_call" || tt.method == "eth_estimateGas" {
-					require.Len(t, fixture.queries, 3)
-					require.Equal(t, "block_height", fixture.queries[0].Path)
-					require.Equal(t, "gov_params", fixture.queries[1].Path)
-					require.Equal(t, height, fixture.queries[1].Height)
-				} else if height > 0 {
-					require.Len(t, fixture.queries, 2)
+				if height > 0 {
+					if tt.method == "eth_estimateGas" {
+						require.Len(t, fixture.queries, 3)
+						require.Equal(t, "gov_params", fixture.queries[1].Path)
+					} else {
+						require.Len(t, fixture.queries, 2)
+					}
 					require.Equal(t, "block_height", fixture.queries[0].Path)
 				} else {
 					require.Len(t, fixture.queries, 1)
@@ -136,9 +136,7 @@ func TestEthServerQueryHeightsAndErrors(t *testing.T) {
 					want = tt.path + " failed with code 7"
 				}
 				if tt.method == "eth_call" || tt.method == "eth_estimateGas" {
-					require.Len(t, fixture.queries, 3)
-					require.Equal(t, "gov_params", fixture.queries[1].Path)
-					require.Equal(t, tt.path, fixture.queries[2].Path)
+					require.Equal(t, tt.path, fixture.queries[len(fixture.queries)-1].Path)
 				}
 				require.Equal(t, want, response.Error.Message)
 			}

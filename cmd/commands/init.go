@@ -117,6 +117,7 @@ func initFiles(cmd *cobra.Command, args []string) error {
 	// write the empty block parameters to config.toml
 	rootConfig.Consensus.CreateEmptyBlocks = initParams.CreateEmptyBlocks
 	rootConfig.Consensus.CreateEmptyBlocksInterval, _ = time.ParseDuration(initParams.CreateEmptyBlocksInterval)
+	rootConfig.EthRPC = cfg.DefaultEthRPCConfig()
 	if err := cfg.WriteConfigFile(filepath.Join(rootConfig.RootDir, "config", "config.toml"), rootConfig); err != nil {
 		return err
 	}

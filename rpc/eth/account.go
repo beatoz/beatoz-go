@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math/big"
 
+	ctrlertypes "github.com/beatoz/beatoz-go/ctrlers/types"
 	"github.com/beatoz/beatoz-go/libs/jsonx"
 	"github.com/beatoz/beatoz-go/types/bytes"
 	"github.com/ethereum/go-ethereum/common"
@@ -22,6 +23,10 @@ func ethQueryAccount(ctx *tmrpctypes.Context, address common.Address, blockTag *
 	if err != nil {
 		return nil, err
 	}
+	return ethQueryAccountAt(ctx, address, height)
+}
+
+func ethQueryAccountAt(ctx *tmrpctypes.Context, address common.Address, height int64) (*ethAccount, error) {
 	data, err := ethABCIQuery(ctx, "account", address[:], height)
 	if err != nil {
 		return nil, err
@@ -33,14 +38,22 @@ func ethQueryAccount(ctx *tmrpctypes.Context, address common.Address, blockTag *
 	return &account, nil
 }
 
+func (account *ethAccount) balanceInt() (*big.Int, error) {
+	balance, ok := new(big.Int).SetString(account.Balance, 10)
+	if !ok {
+		return nil, fmt.Errorf("invalid account balance %q", account.Balance)
+	}
+	return balance, nil
+}
+
 func ethGetBalance(ctx *tmrpctypes.Context, address common.Address, blockTag *ethBlockNumberOrHashParam) (string, error) {
 	account, err := ethQueryAccount(ctx, address, blockTag)
 	if err != nil {
 		return "", err
 	}
-	balance, ok := new(big.Int).SetString(account.Balance, 10)
-	if !ok {
-		return "", fmt.Errorf("invalid account balance %q", account.Balance)
+	balance, err := account.balanceInt()
+	if err != nil {
+		return "", err
 	}
 	return ethQuantityBig(balance)
 }
@@ -70,7 +83,8 @@ func ethGetStorageAt(ctx *tmrpctypes.Context, address common.Address, slot strin
 	if err != nil {
 		return "", err
 	}
-	value, err := ethABCIQuery(ctx, "eth_getStorageAt", append(address[:], key...), height)
+	req := ctrlertypes.EthStorageRequest{Address: address, Slot: common.Hash(key)}
+	value, err := ethABCIQuery(ctx, "eth_getStorageAt", req.Encode(), height)
 	if err != nil {
 		return "", err
 	}

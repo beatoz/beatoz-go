@@ -17,33 +17,55 @@ import (
 
 const ethMaxFeeHistoryBlocks = 1024
 
+var errInvalidGovGasValues = errors.New("gov_params gas values must be non-negative decimal strings")
+
 type ethGasParams struct {
 	blockGasLimit uint64
 	gasPrice      *big.Int
 }
 
-func ethGovParams(ctx *tmrpctypes.Context, height int64) (*ethGasParams, error) {
-	resp, err := tmrpccore.ABCIQuery(ctx, "gov_params", nil, height, false)
+type ethGovGasFields struct {
+	BlockGasLimit string          `json:"blockGasLimit"`
+	GasPrice      string          `json:"gasPrice"`
+	MinTrxGas     json.RawMessage `json:"minTrxGas"`
+}
+
+func (p *ethGovGasFields) minimumGas() (int64, error) {
+	var decimal string
+	if err := json.Unmarshal(p.MinTrxGas, &decimal); err != nil {
+		return 0, fmt.Errorf("invalid gov_params minTrxGas: %w", err)
+	}
+	gas, err := strconv.ParseUint(decimal, 10, 63)
+	if err != nil || gas == 0 {
+		return 0, fmt.Errorf("invalid gov_params minTrxGas %q", decimal)
+	}
+	return int64(gas), nil
+}
+
+func ethGovGasFieldsAt(ctx *tmrpctypes.Context, height int64) (*ethGovGasFields, error) {
+	value, err := ethABCIQuery(ctx, "gov_params", nil, height)
 	if err != nil {
 		return nil, err
 	}
-	if resp.Response.Code != 0 {
-		return nil, fmt.Errorf("gov_params at height %d: %s (code %d)", height, resp.Response.Log, resp.Response.Code)
-	}
-	return parseEthGasParams(resp.Response.Value)
-}
-
-func parseEthGasParams(value []byte) (*ethGasParams, error) {
-	var params struct {
-		BlockGasLimit string `json:"blockGasLimit"`
-		GasPrice      string `json:"gasPrice"`
-	}
+	var params ethGovGasFields
 	if err := json.Unmarshal(value, &params); err != nil {
 		return nil, fmt.Errorf("invalid gov_params: %w", err)
 	}
+	return &params, nil
+}
+
+func ethGovParams(ctx *tmrpctypes.Context, height int64) (*ethGasParams, error) {
+	params, err := ethGovGasFieldsAt(ctx, height)
+	if err != nil {
+		return nil, err
+	}
+	return params.priceAndLimit()
+}
+
+func (params *ethGovGasFields) priceAndLimit() (*ethGasParams, error) {
 	for _, number := range []string{params.BlockGasLimit, params.GasPrice} {
 		if number == "" || strings.IndexFunc(number, func(r rune) bool { return r < '0' || r > '9' }) >= 0 {
-			return nil, fmt.Errorf("gov_params gas values must be non-negative decimal strings")
+			return nil, errInvalidGovGasValues
 		}
 	}
 	limit, err := strconv.ParseUint(params.BlockGasLimit, 10, 64)
@@ -113,6 +135,10 @@ func ethFeeHistory(ctx *tmrpctypes.Context, blockCount gethmath.HexOrDecimal64, 
 }
 
 func validateEthRewardPercentiles(percentiles []float64) error {
+	const maxPercentiles = 100
+	if len(percentiles) > maxPercentiles {
+		return ethInvalidParams("rewardPercentiles must have at most %d values", maxPercentiles)
+	}
 	for i, p := range percentiles {
 		if math.IsNaN(p) || math.IsInf(p, 0) || p < 0 || p > 100 || (i > 0 && p < percentiles[i-1]) {
 			return ethInvalidParams("rewardPercentiles must be sorted numbers between 0 and 100")

@@ -179,7 +179,7 @@ func TestEthServerEscapedParameterStrings(t *testing.T) {
 		require.NotNil(t, response.Error, tt.params)
 		require.Equal(t, -32602, response.Error.Code)
 	}
-	response := ethServerRequest(t, handler, "eth_call", `[{},"\u0030xb"]`)
+	response := ethServerRequest(t, handler, "eth_call", `[{"input":"0x00"},"\u0030xb"]`)
 	require.Nil(t, response.Error)
 	response = ethServerRequest(t, handler, "eth_getStorageAt", `["0x`+strings.Repeat("ab", 20)+`","\u0030x1"]`)
 	require.Nil(t, response.Error)

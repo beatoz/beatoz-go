@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/beatoz/beatoz-go/types/xerrors"
 	gethrpc "github.com/ethereum/go-ethereum/rpc"
 	tmrpccore "github.com/tendermint/tendermint/rpc/core"
 	tmrpctypes "github.com/tendermint/tendermint/rpc/jsonrpc/types"
@@ -29,6 +30,16 @@ func (number *ethBlockNumberParam) UnmarshalJSON(data []byte) error {
 		earliest:    strings.Trim(strings.TrimSpace(string(data)), `"`) == "earliest",
 	}
 	return nil
+}
+
+func (number *ethBlockNumberParam) height(earliest, latest int64) int64 {
+	if number == nil || number.BlockNumber < 0 {
+		return latest
+	}
+	if number.earliest {
+		return earliest
+	}
+	return number.Int64()
 }
 
 type ethBlockNumberOrHashParam struct {
@@ -132,6 +143,12 @@ func ethABCIQuery(ctx *tmrpctypes.Context, path string, data []byte, height int6
 		return nil, err
 	}
 	if resp.Response.Code != 0 {
+		if resp.Response.Codespace == "gov_params" && resp.Response.Code == xerrors.ErrCodeOrdinary {
+			return nil, errInvalidGovGasValues
+		}
+		if path == "gov_params" || resp.Response.Codespace == "gov_params" {
+			return nil, fmt.Errorf("gov_params at height %d: %s (code %d)", height, resp.Response.Log, resp.Response.Code)
+		}
 		if resp.Response.Log != "" {
 			return nil, errors.New(resp.Response.Log)
 		}

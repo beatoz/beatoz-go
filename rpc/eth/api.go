@@ -1,11 +1,14 @@
 package eth
 
 import (
+	"context"
 	"encoding/json"
+	"net/http"
 
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/common/math"
+	ethtypes "github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/crypto"
 	gethrpc "github.com/ethereum/go-ethereum/rpc"
 	tmrpctypes "github.com/tendermint/tendermint/rpc/jsonrpc/types"
@@ -14,11 +17,6 @@ import (
 type ethAPI struct{}
 type netAPI struct{}
 type web3API struct{}
-
-const (
-	ethBatchItemLimit         = 100
-	ethBatchResponseSizeLimit = 10 * 1024 * 1024
-)
 
 func ethTMContext() *tmrpctypes.Context {
 	return &tmrpctypes.Context{}
@@ -62,6 +60,24 @@ func (*ethAPI) Call(args ethCallArgs, blockTag *ethBlockNumberOrHashParam) (stri
 
 func (*ethAPI) EstimateGas(args ethCallArgs, blockTag *ethBlockNumberOrHashParam) (string, error) {
 	return ethEstimateGas(ethTMContext(), args, blockTag)
+}
+
+func (*ethAPI) SendRawTransaction(ctx context.Context, data hexutil.Bytes) (common.Hash, error) {
+	req := (&http.Request{}).WithContext(ctx)
+	return ethSendRawTransaction(&tmrpctypes.Context{HTTPReq: req}, data)
+}
+
+func (*ethAPI) GetTransactionByHash(hash common.Hash) (*ethTransaction, error) {
+	return ethGetTransactionByHash(ethTMContext(), hash)
+}
+
+func (*ethAPI) GetTransactionReceipt(hash common.Hash) (*ethReceipt, error) {
+	return ethGetTransactionReceipt(ethTMContext(), hash)
+}
+
+func (*ethAPI) GetLogs(ctx context.Context, filter ethLogFilter) ([]*ethtypes.Log, error) {
+	req := (&http.Request{}).WithContext(ctx)
+	return ethGetLogs(&tmrpctypes.Context{HTTPReq: req}, filter)
 }
 
 func (*ethAPI) GetBlockByNumber(blockNumber ethBlockNumberParam, txDetails *bool) (json.RawMessage, error) {
@@ -145,7 +161,8 @@ func (*web3API) Sha3(input hexutil.Bytes) common.Hash {
 func newEthRPCServer() (*gethrpc.Server, error) {
 	server := gethrpc.NewServer()
 	// Bound batch work and response memory; a standalone geth server has no limits by default.
-	server.SetBatchLimits(ethBatchItemLimit, ethBatchResponseSizeLimit)
+	server.SetBatchLimits(batchItemLimit, batchResponseSizeLimit)
+	server.SetHTTPBodyLimit(httpBodyLimit)
 	for _, service := range []struct {
 		name string
 		api  interface{}

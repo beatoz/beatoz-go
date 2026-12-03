@@ -1,15 +1,12 @@
 package eth
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	gethrpc "github.com/ethereum/go-ethereum/rpc"
 	"github.com/stretchr/testify/require"
@@ -82,8 +79,8 @@ func TestEthServerMethods(t *testing.T) {
 		{"eth_getTransactionCount", `[` + address + `]`, `"0x0"`},
 		{"eth_getCode", `[` + address + `]`, `"0x"`},
 		{"eth_getStorageAt", `[` + address + `,"0x0"]`, `"0x` + strings.Repeat("00", 32) + `"`},
-		{"eth_call", `[{}]`, `"0x"`},
-		{"eth_estimateGas", `[{}]`, `"0x0"`},
+		{"eth_call", `[{"input":"0x00"}]`, `"0x"`},
+		{"eth_estimateGas", `[{"to":` + address + `}]`, `"0x1388"`},
 		{"net_version", `[]`, `"12494593"`},
 		{"net_listening", `[]`, `false`},
 		{"net_peerCount", `[]`, `"0x0"`},
@@ -194,7 +191,7 @@ func TestEthServerUnknownMethod(t *testing.T) {
 	require.NoError(t, err)
 	for _, method := range []string{
 		"eth_unknown", "eth_protocolVersion", "eth_coinbase", "eth_sign", "eth_signTransaction", "eth_signTypedData",
-		"eth_sendTransaction", "eth_getTransactionByHash", "eth_getTransactionReceipt", "eth_getLogs", "eth_newFilter",
+		"eth_sendTransaction", "eth_subscribe", "eth_newFilter",
 		"eth_newBlockFilter", "eth_newPendingTransactionFilter", "eth_getFilterChanges", "eth_getFilterLogs", "eth_uninstallFilter",
 		"eth_getUncleCountByBlockNumber", "eth_getUncleCountByBlockHash", "eth_getUncleByBlockNumberAndIndex", "eth_getUncleByBlockHashAndIndex",
 	} {
@@ -299,70 +296,11 @@ func TestEthServerCORS(t *testing.T) {
 			handler.ServeHTTP(recorder, req)
 			require.Equal(t, tt.want, recorder.Header().Get("Access-Control-Allow-Origin"))
 			if tt.want != "" {
+				require.Equal(t, http.StatusNoContent, recorder.Code)
 				require.Contains(t, recorder.Header().Get("Access-Control-Allow-Methods"), http.MethodPost)
 				require.Contains(t, recorder.Header().Get("Access-Control-Allow-Headers"), "Content-Type")
 			}
 		})
-	}
-}
-
-func TestEthServerRootOnly(t *testing.T) {
-	handler, err := newEthRPCHandler(nil)
-	require.NoError(t, err)
-	req := httptest.NewRequest(http.MethodPost, "/other", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"eth_maxPriorityFeePerGas","params":[]}`))
-	req.Header.Set("Content-Type", "application/json")
-	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, req)
-	require.Equal(t, http.StatusNotFound, recorder.Code)
-}
-
-func TestStartEthServer(t *testing.T) {
-	for _, laddr := range []string{"127.0.0.1:0", "tcp://127.0.0.1:0"} {
-		t.Run(laddr, func(t *testing.T) {
-			ethTestRPCHandler(t)
-			server, listener, err := startEthServer(laddr, nil)
-			require.NoError(t, err)
-			t.Cleanup(func() {
-				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-				defer cancel()
-				require.NoError(t, server.Shutdown(ctx))
-			})
-			require.Equal(t, 10*time.Second, server.ReadHeaderTimeout)
-			require.Equal(t, 30*time.Second, server.ReadTimeout)
-			require.Equal(t, 30*time.Second, server.WriteTimeout)
-			require.Equal(t, 120*time.Second, server.IdleTimeout)
-			client := &http.Client{Timeout: 5 * time.Second}
-			t.Cleanup(client.CloseIdleConnections)
-			response, err := client.Post("http://"+listener.Addr().String()+"/", "application/json", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"eth_chainId","params":[]}`))
-			require.NoError(t, err)
-			defer response.Body.Close()
-			require.Equal(t, http.StatusOK, response.StatusCode)
-			body, err := io.ReadAll(response.Body)
-			require.NoError(t, err)
-			require.JSONEq(t, `{"jsonrpc":"2.0","id":1,"result":"0xbea701"}`, string(body))
-
-			otherServer, otherListener, err := startEthServer(listener.Addr().String(), nil)
-			if otherServer != nil {
-				t.Cleanup(func() { require.NoError(t, otherServer.Close()) })
-			}
-			require.Error(t, err)
-			require.Nil(t, otherServer)
-			require.Nil(t, otherListener)
-		})
-	}
-}
-
-func TestParseEthCORSOrigins(t *testing.T) {
-	for _, tt := range []struct {
-		input string
-		want  []string
-	}{
-		{"", nil},
-		{" , \t,\n ", nil},
-		{" * ", []string{"*"}},
-		{" https://wallet.example, ,\thttp://localhost:3000,\nhttps://other.example,", []string{"https://wallet.example", "http://localhost:3000", "https://other.example"}},
-	} {
-		require.Equal(t, tt.want, parseEthCORSOrigins(tt.input), tt.input)
 	}
 }
 
