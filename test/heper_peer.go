@@ -14,6 +14,8 @@ import (
 	"github.com/beatoz/beatoz-go/libs"
 	"github.com/beatoz/beatoz-go/libs/jsonx"
 	"github.com/beatoz/beatoz-go/node"
+	"github.com/beatoz/beatoz-go/rpc"
+	"github.com/beatoz/beatoz-go/rpc/eth"
 	beatozweb3 "github.com/beatoz/beatoz-sdk-go/web3"
 	"github.com/containerd/continuity/fs"
 	tmcfg "github.com/tendermint/tendermint/config"
@@ -35,6 +37,8 @@ type PeerMock struct {
 	WSEnd   string
 
 	Pass []byte
+
+	ethServer *eth.HTTPServer
 }
 
 func NewPeerMock(id int, p2pPort, rpcPort int, logLevel string) *PeerMock {
@@ -43,6 +47,7 @@ func NewPeerMock(id int, p2pPort, rpcPort int, logLevel string) *PeerMock {
 	config.P2P.AllowDuplicateIP = true
 	config.P2P.ListenAddress = fmt.Sprintf("tcp://127.0.0.1:%d", p2pPort)
 	config.RPC.ListenAddress = fmt.Sprintf("tcp://127.0.0.1:%d", rpcPort)
+	config.EthRPC.ListenAddress = fmt.Sprintf("127.0.0.1:%d", 38545+id)
 	config.Config.Moniker = fmt.Sprintf("peer-%v@%v", id, config.ChainId())
 	config.SetRoot(filepath.Join(os.TempDir(), fmt.Sprintf("beatoz_test_%v", id)))
 	_ = os.RemoveAll(config.RootDir) // reset root directory
@@ -138,10 +143,34 @@ func (peer *PeerMock) Start() error {
 	if err != nil {
 		return fmt.Errorf("failed to start beatoz: %w", err)
 	}
+	peer.ethServer, err = rpc.PrepareEthRPC(peer.nd, peer.Config.EthRPC)
+	if err != nil {
+		peer.Stop()
+		return fmt.Errorf("failed to start Ethereum RPC: %w", err)
+	}
+	if server := peer.ethServer; server != nil {
+		go func() {
+			if err := server.Serve(); err != nil {
+				panic(err)
+			}
+		}()
+	}
 	return nil
 }
 
+func (peer *PeerMock) EthRPCURL() string {
+	if peer.ethServer == nil {
+		return ""
+	}
+	return "http://" + peer.ethServer.Addr().String()
+}
+
 func (peer *PeerMock) Stop() {
+	if peer.ethServer != nil {
+		if err := peer.ethServer.Shutdown(); err != nil {
+			panic(fmt.Errorf("unable to stop Ethereum RPC: %w", err))
+		}
+	}
 	if peer.nd.IsRunning() {
 		if err := peer.nd.ProxyApp().Stop(); err != nil {
 			panic(fmt.Errorf("unable to stop the beatoz proxy app: %v", err))
