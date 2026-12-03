@@ -117,6 +117,14 @@ func (ctrler *GovCtrler) ValidateTrx(ctx *ctrlertypes.TrxContext) xerrors.XError
 		if txpayload.StartVotingHeight <= ctx.Height() {
 			return xerrors.ErrInvalidTrxPayloadParams
 		}
+		if types.IsBTIP61(ctx.ChainID(), ctx.Height()) &&
+			txpayload.StartVotingHeight-ctx.Height() > ctrler.MaxVotingStartDelayBlocks() {
+			return xerrors.ErrInvalidTrxPayloadParams.Wrapf(
+				"wrong startVotingHeight: must be less than or equal to height + maxVotingStartDelayBlocks. startVotingHeight:%v, height:%v, maxVotingStartDelayBlocks:%v",
+				txpayload.StartVotingHeight,
+				ctx.Height(),
+				ctrler.MaxVotingStartDelayBlocks())
+		}
 		// check voting period
 		if txpayload.VotingPeriodBlocks > ctrler.MaxVotingPeriodBlocks() ||
 			txpayload.VotingPeriodBlocks < ctrler.MinVotingPeriodBlocks() {
@@ -126,6 +134,9 @@ func (ctrler *GovCtrler) ValidateTrx(ctx *ctrlertypes.TrxContext) xerrors.XError
 		if txpayload.OptType == proposal.PROPOSAL_GOVPARAMS {
 			//check options
 			for _, option := range txpayload.Options {
+				if xerr := ctrlertypes.ValidateGovParamsJSON(option); xerr != nil {
+					return xerrors.ErrInvalidTrxPayloadParams.Wrap(xerr)
+				}
 				checkGovParams := &ctrlertypes.GovParams{}
 				if err := jsonx.Unmarshal(option, checkGovParams); err != nil {
 					return xerrors.ErrInvalidTrxPayloadParams.Wrap(err)
@@ -145,6 +156,10 @@ func (ctrler *GovCtrler) ValidateTrx(ctx *ctrlertypes.TrxContext) xerrors.XError
 		if txpayload.StartVotingHeight > endVotingHeight {
 			return xerrors.ErrInvalidTrxPayloadParams.Wrapf("overflow occurs: startHeight:%v, endVotingHeight:%v",
 				txpayload.StartVotingHeight, endVotingHeight)
+		}
+		if endVotingHeight > minApplyingHeight {
+			return xerrors.ErrInvalidTrxPayloadParams.Wrapf("overflow occurs: endVotingHeight:%v, minApplyingHeight:%v",
+				endVotingHeight, minApplyingHeight)
 		}
 		// check applying blocks
 		if txpayload.ApplyingHeight < minApplyingHeight || endVotingHeight > txpayload.ApplyingHeight {
@@ -303,7 +318,7 @@ func (ctrler *GovCtrler) freezeProposals(height int64) ([]common.LedgerKey, []co
 	return frozenProps, removedProps, xerr
 }
 
-// applyProposals is called from EndBlock
+// applyProposals is called from BeginBlock after BTIP63, and from EndBlock before BTIP63.
 func (ctrler *GovCtrler) applyProposals(height int64) ([]common.LedgerKey, []common.LedgerKey, xerrors.XError) {
 	var applied []common.LedgerKey
 	var rejected []common.LedgerKey
@@ -429,6 +444,23 @@ func (ctrler *GovCtrler) ReadProposal(txhash abytes.HexBytes, exec bool) (*propo
 
 func (ctrler *GovCtrler) UpgradeLedgerVersion(target common.LedgerVersion) xerrors.XError {
 	return ctrler.govState.UpgradeLedgerVersion(target)
+}
+
+func (ctrler *GovCtrler) InitMaxVotingStartDelayBlocks() xerrors.XError {
+	ctrler.mtx.Lock()
+	defer ctrler.mtx.Unlock()
+
+	if ctrler.MaxVotingStartDelayBlocks() > 0 {
+		return nil
+	}
+
+	defaultParams := ctrlertypes.NewGovParams(int(ctrler.EmptyBlockIntervalSecs()))
+	ctrler.GovParams.SetValue(func(v *ctrlertypes.GovParamsProto) {
+		v.MaxVotingStartDelayBlocks = defaultParams.MaxVotingStartDelayBlocks()
+	})
+	ctrler.logger.Info("MaxVotingStartDelayBlocks is initialized", "value", ctrler.MaxVotingStartDelayBlocks())
+
+	return ctrler.govState.Set(common.LedgerKeyGovParams(), &ctrler.GovParams, true)
 }
 
 var _ ctrlertypes.ILedgerHandler = (*GovCtrler)(nil)
