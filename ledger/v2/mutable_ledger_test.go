@@ -681,6 +681,43 @@ func TestMutableLedger_Commit_Empty(t *testing.T) {
 	require.Equal(t, hash0, hash1)
 }
 
+func TestMutableLedger_SetInitialVersion(t *testing.T) {
+	ledger, cleanup := newMutableTestLedger(t, newMutableTestItem)
+	defer cleanup()
+
+	require.NoError(t, ledger.SetInitialVersion(100))
+	require.NoError(t, ledger.Set([]byte("key"), &mutableTestItem{value: []byte("value")}))
+	_, version0, xerr := ledger.Commit()
+	require.NoError(t, xerr)
+	_, version1, xerr := ledger.Commit()
+
+	require.NoError(t, xerr)
+	require.EqualValues(t, 100, version0)
+	require.EqualValues(t, 101, version1)
+}
+
+func TestMutableLedger_SetInitialVersion_InvalidVersion(t *testing.T) {
+	ledger, cleanup := newMutableTestLedger(t, newMutableTestItem)
+	defer cleanup()
+
+	xerr := ledger.SetInitialVersion(0)
+
+	require.Error(t, xerr)
+	require.Zero(t, ledger.Version())
+}
+
+func TestMutableLedger_SetInitialVersion_SavedTree(t *testing.T) {
+	ledger, cleanup := newMutableTestLedger(t, newMutableTestItem)
+	defer cleanup()
+	_, _, xerr := ledger.Commit()
+	require.NoError(t, xerr)
+
+	xerr = ledger.SetInitialVersion(100)
+
+	require.Error(t, xerr)
+	require.EqualValues(t, 1, ledger.Version())
+}
+
 func TestMutableLedger_DBCompatibility(t *testing.T) {
 	const (
 		dbName    = "compat"
@@ -860,6 +897,7 @@ func TestMutableLedger_Close_Operation(t *testing.T) {
 	require.Nil(t, hash)
 	require.Zero(t, version)
 	require.Error(t, xerr)
+	require.Error(t, ledger.SetInitialVersion(1))
 	require.Error(t, ledger.createCache())
 	require.Error(t, ledger.writeCache())
 	require.NoError(t, ledger.clearCache())

@@ -35,7 +35,7 @@ func Test_Punish_By_BlockProcess(t *testing.T) {
 	localGovCtrler.GovParams = *(types.DefaultGovParams())
 
 	supplyHandler := supplymock.NewSupplyHandlerMock()
-	bctx := mocks.InitBlockCtxWith(localCfg.ChainIdHex(), 1, localGovCtrler, acctMock, nil, supplyHandler, vpowMock)
+	bctx := mocks.InitBlockCtxWith(localCfg.ChainIdHex(), 1, localGovCtrler, acctMock, nil, supplyHandler, vpowMock, nil)
 	bctx.SetChainID(localCfg.ChainIdHex())
 
 	voterAddr := vpowMock.PickAddress(vpowMock.ValCnt - 1)

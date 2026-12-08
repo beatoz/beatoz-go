@@ -11,6 +11,7 @@ import (
 
 	ctrlertypes "github.com/beatoz/beatoz-go/ctrlers/types"
 	"github.com/beatoz/beatoz-go/libs"
+	"github.com/beatoz/beatoz-go/rpc"
 	btztypes "github.com/beatoz/beatoz-go/types"
 	"github.com/beatoz/beatoz-go/types/bytes"
 	"github.com/beatoz/beatoz-go/types/xerrors"
@@ -301,4 +302,23 @@ func transferFrom(sender *btzweb3.Wallet, receiver btztypes.Address, _amt *uint2
 		return fmt.Errorf("DeliverTx.Code:%v, DeliverTx.Log: %v", txRet.DeliverTx.Code, txRet.DeliverTx.Log)
 	}
 	return nil
+}
+
+func queryUpgrade(rpcURL, method string, args ...interface{}) (*rpc.QueryResult, error) {
+	req, err := btzweb3types.NewRequest(0, method, args...)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := btzweb3.NewHttpProvider(rpcURL).Call(req)
+	if err != nil {
+		return nil, err
+	}
+	if resp.Error != nil {
+		return nil, errors.New("provider error: " + string(resp.Error))
+	}
+	queryResp := &rpc.QueryResult{}
+	if err := tmjson.Unmarshal(resp.Result, queryResp); err != nil {
+		return nil, err
+	}
+	return queryResp, nil
 }

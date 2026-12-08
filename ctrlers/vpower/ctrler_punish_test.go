@@ -22,7 +22,7 @@ func Test_Slash_Byzantine(t *testing.T) {
 	require.NoError(t, xerr)
 	require.Equal(t, len(lastValUps0), len(valWallets0))
 
-	_ = mocks.InitBlockCtxWith("", 1, govMock, acctMock, nil, supplymock.NewSupplyHandlerMock(), ctrler)
+	_ = mocks.InitBlockCtxWith("", 1, govMock, acctMock, nil, supplymock.NewSupplyHandlerMock(), ctrler, nil)
 	require.NoError(t, mocks.DoBeginBlock(ctrler))
 	require.NoError(t, mocks.DoEndBlockAndCommit(ctrler))
 
@@ -114,7 +114,7 @@ func Test_FrozenPowerSlashing(t *testing.T) {
 		const unstakingHeight int64 = 1
 		_ = mocks.InitBlockCtxWith(
 			config.ChainIdHex(), unstakingHeight, govMock, acctMock, nil,
-			supplymock.NewSupplyHandlerMock(), ctrler,
+			supplymock.NewSupplyHandlerMock(), ctrler, nil,
 		)
 		require.NoError(t, mocks.DoBeginBlock(ctrler))
 		frozenPower := govMock.MinDelegatorPower()
@@ -166,7 +166,7 @@ func Test_FrozenPowerSlashing(t *testing.T) {
 		const blockHeight int64 = 3
 		_ = mocks.InitBlockCtxWith(
 			config.ChainIdHex(), blockHeight, govMock, acctMock, nil,
-			supplymock.NewSupplyHandlerMock(), ctrler,
+			supplymock.NewSupplyHandlerMock(), ctrler, nil,
 		)
 		tombstoned, xerr := ctrler.isTombstoned(degteeAddr, true)
 		require.NoError(t, xerr)
@@ -197,7 +197,7 @@ func Test_FrozenPowerSlashing(t *testing.T) {
 		require.NoError(t, xerr)
 		bctx := mocks.InitBlockCtxWith(
 			config.ChainIdHex(), lastHeight+1, govMock, acctMock, nil,
-			supplymock.NewSupplyHandlerMock(), ctrler,
+			supplymock.NewSupplyHandlerMock(), ctrler, nil,
 		)
 		require.NoError(t, mocks.DoBeginBlock(ctrler))
 		activeSelfPower := requireSelfPower(t, ctrler, degteeAddr)
@@ -276,7 +276,7 @@ func Test_FrozenPowerSlashing(t *testing.T) {
 		const blockHeight int64 = 3
 		bctx := mocks.InitBlockCtxWith(
 			config.ChainIdHex(), blockHeight, govMock, acctMock, nil,
-			supplymock.NewSupplyHandlerMock(), ctrler,
+			supplymock.NewSupplyHandlerMock(), ctrler, nil,
 		)
 		bctx.SetByzantine([]abcitypes.Evidence{
 			{
@@ -299,7 +299,7 @@ func Test_BeginBlock_FailureDoSlash(t *testing.T) {
 	ctrler, validator := setupFrozenSlashTest(t)
 	bctx := mocks.InitBlockCtxWith(
 		config.ChainIdHex(), 3, govMock, acctMock, nil,
-		supplymock.NewSupplyHandlerMock(), ctrler,
+		supplymock.NewSupplyHandlerMock(), ctrler, nil,
 	)
 	bctx.SetByzantine([]abcitypes.Evidence{{
 		Type:      abcitypes.EvidenceType_DUPLICATE_VOTE,
@@ -324,7 +324,7 @@ func Test_Punish_Byzantine_By_BlockProcess(t *testing.T) {
 	require.NoError(t, xerr)
 	require.Equal(t, len(lastValUps0), len(valWallets0))
 
-	_ = mocks.InitBlockCtxWith(config.ChainIdHex(), 1, govMock, acctMock, nil, supplymock.NewSupplyHandlerMock(), ctrler)
+	_ = mocks.InitBlockCtxWith(config.ChainIdHex(), 1, govMock, acctMock, nil, supplymock.NewSupplyHandlerMock(), ctrler, nil)
 	require.NoError(t, mocks.DoBeginBlock(ctrler))
 	require.NoError(t, mocks.DoEndBlockAndCommit(ctrler))
 
@@ -412,7 +412,7 @@ func missBlocksUntilUnbonded(t *testing.T, ctrler *VPowerCtrler, targetAddr type
 	allowedDownCnt := govMock.InflationCycleBlocks() - govMock.MinSignedBlocks()
 	require.Positive(t, allowedDownCnt)
 
-	_ = mocks.InitBlockCtxWith(config.ChainIdHex(), 1, govMock, acctMock, nil, supplymock.NewSupplyHandlerMock(), ctrler)
+	_ = mocks.InitBlockCtxWith(config.ChainIdHex(), 1, govMock, acctMock, nil, supplymock.NewSupplyHandlerMock(), ctrler, nil)
 	require.NoError(t, mocks.DoAllProcess(ctrler))
 
 	require.True(t, ctrler.IsValidator(targetAddr))

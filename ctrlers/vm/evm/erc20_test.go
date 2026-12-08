@@ -92,7 +92,7 @@ func Test_ValidateTrx(t *testing.T) {
 	// normal tx	: address != zero, code != nil
 	// fallback tx	: address != zero, code != nil
 
-	bctx := mocks.InitBlockCtxWith("evm-test-chain-id", 1, govMock, &acctHandler, ctrler, nil, nil)
+	bctx := mocks.InitBlockCtxWith("evm-test-chain-id", 1, govMock, &acctHandler, ctrler, nil, nil, nil)
 	fromAcct := acctHandler.walletsArr[0].GetAccount()
 
 	txctx := &ctrlertypes.TrxContext{
@@ -161,7 +161,7 @@ func Test_ValidateTrx(t *testing.T) {
 	txctx.Exec, txctx.GasUsed = true, 0
 
 	// before BTIP60 (testnet)
-	txctx.BlockContext = mocks.InitBlockCtxWith("0xbea701", 1, govMock, &acctHandler, ctrler, nil, nil)
+	txctx.BlockContext = mocks.InitBlockCtxWith("0xbea701", 1, govMock, &acctHandler, ctrler, nil, nil, nil)
 	txctx.Tx = web3.NewTrxContract(fromAcct.Address, types.ZeroAddress(),
 		1, 1_000_000, govMock.GasPrice(), uint256.NewInt(1), bytes2.RandBytes(params.MaxInitCodeSize+1))
 	require.NoError(t, ctrler.ValidateTrx(txctx))
@@ -337,7 +337,7 @@ func testDeployContract(t *testing.T, input []byte) (types.Address, *ctrlertypes
 	fromAcct := acctHandler.walletsArr[0].GetAccount()
 	to := types.ZeroAddress()
 
-	bctx := mocks.InitBlockCtxWith("evm-test-chain-id", erc20EVM.lastBlockHeight+1, govMock, &acctHandler, erc20EVM, nil, nil)
+	bctx := mocks.InitBlockCtxWith("evm-test-chain-id", erc20EVM.lastBlockHeight+1, govMock, &acctHandler, erc20EVM, nil, nil, nil)
 	require.NoError(t, mocks.DoBeginBlock(erc20EVM))
 
 	txctx := &ctrlertypes.TrxContext{
