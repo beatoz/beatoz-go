@@ -10,6 +10,12 @@ import (
 
 // BlockGasLimitAt returns the governance limit committed at height.
 func (ctrler *GovCtrler) BlockGasLimitAt(height int64) (int64, xerrors.XError) {
+	if height <= 0 {
+		return 0, xerrors.ErrQuery.Wrapf("invalid query height: %d", height)
+	}
+	ctrler.mtx.RLock()
+	defer ctrler.mtx.RUnlock()
+
 	if ctrler.govState == nil {
 		return 0, xerrors.ErrQuery.Wrapf("governance state unavailable at height %d", height)
 	}
