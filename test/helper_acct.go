@@ -101,3 +101,31 @@ func (obj *acctObj) addExpectedNonce() {
 
 	obj.expectedNonce++
 }
+
+func (obj *acctObj) addSentTxsCnt() {
+	obj.mtx.Lock()
+	defer obj.mtx.Unlock()
+
+	obj.sentTxsCnt++
+}
+
+func (obj *acctObj) addRetTxsCnt() {
+	obj.mtx.Lock()
+	defer obj.mtx.Unlock()
+
+	obj.retTxsCnt++
+}
+
+func (obj *acctObj) getSentTxsCnt() int {
+	obj.mtx.RLock()
+	defer obj.mtx.RUnlock()
+
+	return obj.sentTxsCnt
+}
+
+func (obj *acctObj) getRetTxsCnt() int {
+	obj.mtx.RLock()
+	defer obj.mtx.RUnlock()
+
+	return obj.retTxsCnt
+}
