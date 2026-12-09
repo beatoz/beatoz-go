@@ -17,6 +17,14 @@ import (
 	abcitypes "github.com/tendermint/tendermint/abci/types"
 )
 
+const (
+	maxEthRevertData   = 16 << 10
+	maxEthReturnData   = 1 << 20
+	maxEthErrorMessage = 1024
+)
+
+var ethRevertDataTooLarge = fmt.Sprintf("%s: revert data exceeds %d bytes", vm.ErrExecutionReverted, maxEthRevertData)
+
 func (ctrler *EVMCtrler) QueryEth(req abcitypes.RequestQuery, blockGasLimit int64) ([]byte, xerrors.XError) {
 	if req.Height <= 0 {
 		return nil, xerrors.ErrQuery.Wrapf("invalid query height: %d", req.Height)
@@ -54,11 +62,24 @@ func (ctrler *EVMCtrler) QueryEth(req abcitypes.RequestQuery, blockGasLimit int6
 	vmCallRet := &ctrlertypes.VMCallResult{
 		UsedGas: int64(gasUsed),
 	}
-	if execRet.Err != nil {
+	switch {
+	case execRet.Err == vm.ErrExecutionReverted && len(execRet.ReturnData) > maxEthRevertData:
+		vmCallRet.Err = ethRevertDataTooLarge
+	case execRet.Err == vm.ErrExecutionReverted:
 		vmCallRet.Err = execRet.Err.Error()
-		vmCallRet.ReturnData = execRet.Revert()
-	} else if req.Path == "eth_call" {
-		vmCallRet.ReturnData = execRet.Return()
+		vmCallRet.ReturnData = execRet.ReturnData
+	case execRet.Err != nil:
+		vmCallRet.Err = execRet.Err.Error()
+		if len(vmCallRet.Err) > maxEthErrorMessage {
+			vmCallRet.Err = fmt.Sprintf("evm error message exceeds %d bytes", maxEthErrorMessage)
+		} else if vmCallRet.Err == ethRevertDataTooLarge {
+			// Preserve an ordinary error with the reserved text through the ABCI error path.
+			return nil, xerrors.NewOrdinary(vmCallRet.Err)
+		}
+	case req.Path == "eth_call" && len(execRet.ReturnData) > maxEthReturnData:
+		vmCallRet.Err = fmt.Sprintf("return data exceeds %d bytes", maxEthReturnData)
+	case req.Path == "eth_call":
+		vmCallRet.ReturnData = execRet.ReturnData
 	}
 
 	retbz, err := jsonx.Marshal(vmCallRet)
@@ -88,7 +109,11 @@ func (ctrler *EVMCtrler) GetStorageAt(addr types.Address, slot common.Hash, heig
 		return common.Hash{}, xerr
 	}
 
-	return state.GetState(addr.Array20(), slot), nil
+	value := state.GetState(addr.Array20(), slot)
+	if err := state.Error(); err != nil {
+		return common.Hash{}, xerrors.ErrQuery.Wrap(err)
+	}
+	return value, nil
 }
 
 const (
@@ -101,12 +126,20 @@ func (ctrler *EVMCtrler) estimateGas(from, to types.Address, value *big.Int, dat
 	ctx, cancel := context.WithTimeout(context.Background(), ctrler.queryTimeout)
 	defer cancel()
 
+	runTrial := func(gas uint64) (*core.ExecutionResult, xerrors.XError) {
+		result, xerr := ctrler.ethCallVM(ctx, from, to, value, data, height, blockTime, gas, blockGasLimit, coinbase)
+		if xerr == nil && result.Err == nil {
+			result.ReturnData = nil
+		}
+		return result, xerr
+	}
+
 	hi := uint64(blockGasLimit)
 	if gasLimit >= params.TxGas && gasLimit < hi {
 		hi = gasLimit
 	}
 	initialHi := hi
-	result, xerr := ctrler.ethCallVM(ctx, from, to, value, data, height, blockTime, hi, blockGasLimit, coinbase)
+	result, xerr := runTrial(hi)
 	if xerr != nil || result.Err != nil {
 		if xerr == nil && (errors.Is(result.Err, vm.ErrOutOfGas) || errors.Is(result.Err, core.ErrIntrinsicGas)) {
 			result.Err = fmt.Errorf("gas required exceeds allowance (%d)", hi)
@@ -122,7 +155,7 @@ func (ctrler *EVMCtrler) estimateGas(from, to types.Address, value *big.Int, dat
 	optimisticGas := peakGas + params.CallStipend
 	optimisticGas = optimisticGas/63*64 + optimisticGas%63*64/63
 	if optimisticGas < hi {
-		trial, xerr := ctrler.ethCallVM(ctx, from, to, value, data, height, blockTime, optimisticGas, blockGasLimit, coinbase)
+		trial, xerr := runTrial(optimisticGas)
 		executions++
 		if xerr != nil {
 			return 0, nil, xerr
@@ -138,7 +171,7 @@ func (ctrler *EVMCtrler) estimateGas(from, to types.Address, value *big.Int, dat
 		if mid > lo*2 {
 			mid = lo * 2
 		}
-		trial, xerr := ctrler.ethCallVM(ctx, from, to, value, data, height, blockTime, mid, blockGasLimit, coinbase)
+		trial, xerr := runTrial(mid)
 		executions++
 		if xerr != nil {
 			if hi < initialHi && xerr.Cause() == context.DeadlineExceeded {
@@ -172,6 +205,9 @@ func (ctrler *EVMCtrler) ethCallVM(parent context.Context, from, to types.Addres
 
 	state.Initiate(nil, 0, from, to, 0, false)
 	defer func() { state = nil }()
+	if err := state.Error(); err != nil {
+		return nil, xerrors.ErrQuery.Wrap(err)
+	}
 
 	var sender common.Address
 	var toAddr *common.Address
@@ -208,6 +244,9 @@ func (ctrler *EVMCtrler) ethCallVM(parent context.Context, from, to types.Addres
 	clearTimeoutCallback := context.AfterFunc(ctx, vmevm.Cancel)
 	result, err := NewVMStateTransition(vmevm, vmmsg, gp).TransitionDb()
 	timeoutCallbackCleared := clearTimeoutCallback()
+	if stateErr := state.Error(); stateErr != nil {
+		return nil, xerrors.ErrQuery.Wrap(stateErr)
+	}
 	if !timeoutCallbackCleared || ctx.Err() != nil {
 		return nil, xerrors.ErrQuery.Wrap(ctx.Err())
 	}

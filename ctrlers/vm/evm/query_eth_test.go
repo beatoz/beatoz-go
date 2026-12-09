@@ -17,14 +17,20 @@ import (
 	"github.com/beatoz/beatoz-sdk-go/web3"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core"
+	"github.com/ethereum/go-ethereum/core/rawdb"
 	"github.com/ethereum/go-ethereum/core/vm"
 	"github.com/ethereum/go-ethereum/params"
+	"github.com/ethereum/go-ethereum/trie"
 	"github.com/holiman/uint256"
 	"github.com/stretchr/testify/require"
 	abcitypes "github.com/tendermint/tendermint/abci/types"
 	tmlog "github.com/tendermint/tendermint/libs/log"
 	tmproto "github.com/tendermint/tendermint/proto/tendermint/types"
 )
+
+func TestEthRevertDataLimitMessage(t *testing.T) {
+	require.Equal(t, "execution reverted: revert data exceeds 16384 bytes", ethRevertDataTooLarge)
+}
 
 func Test_QueryEth(t *testing.T) {
 	config := cfg.DefaultConfig("1")
@@ -255,6 +261,7 @@ func Test_QueryEth(t *testing.T) {
 		require.NoError(t, xerr)
 		require.NoError(t, result.Err)
 		require.Positive(t, estimate)
+		require.Nil(t, result.ReturnData)
 		require.LessOrEqual(t, estimate, gasLimit)
 		result, xerr = ctrler.ethCallVM(context.Background(), from, echoAddr, new(big.Int), input, height, 1, estimate, blockGasLimit, coinbase)
 		require.NoError(t, xerr)
@@ -602,6 +609,55 @@ func Test_QueryEthHistoricalGasLimit(t *testing.T) {
 			}
 		}
 	}
+
+	t.Run("missing_historical_storage_node", func(t *testing.T) {
+		const height = 1
+		state, xerr := ctrler.MemStateAt(height)
+		require.NoError(t, xerr)
+		root := state.GetStorageRoot(contextAddr.Array20())
+		require.NoError(t, state.Error())
+		node := rawdb.ReadLegacyTrieNode(ctrler.ethDB, root)
+		require.NotEmpty(t, node)
+		for _, tc := range []struct {
+			path string
+			read int
+		}{
+			{"eth_getStorageAt", 1}, {"eth_call", 1},
+			{"eth_estimateGas", 1}, {"eth_estimateGas", 2}, {"eth_estimateGas", 3},
+		} {
+			t.Run(fmt.Sprintf("%s/read_%d", tc.path, tc.read), func(t *testing.T) {
+				var reads int
+				handler := ctrler.acctHandler
+				ctrler.acctHandler = &queryTestDelayedAccountHandler{handler, func() {
+					reads++
+					if reads == tc.read {
+						rawdb.DeleteLegacyTrieNode(ctrler.ethDB, root)
+					}
+				}}
+				t.Cleanup(func() {
+					ctrler.acctHandler = handler
+					rawdb.WriteLegacyTrieNode(ctrler.ethDB, root, node)
+				})
+
+				req := abcitypes.RequestQuery{Path: tc.path, Height: height}
+				var value []byte
+				if tc.path == "eth_getStorageAt" {
+					req.Data = (ctrlertypes.EthStorageRequest{Address: contextAddr.Array20()}).Encode()
+					value, xerr = ctrler.QueryStorageAt(req)
+				} else {
+					req.Data = ethQueryTestData(from, contextAddr, new(big.Int), nil, 0)
+					value, xerr = ctrler.QueryEth(req, limits[height])
+				}
+				require.Equal(t, tc.read, reads)
+				require.Nil(t, value)
+				require.Error(t, xerr)
+				require.Equal(t, xerrors.ErrCodeQuery, xerr.Code())
+				var missing *trie.MissingNodeError
+				require.ErrorAs(t, xerr.Cause(), &missing)
+				require.Equal(t, root, missing.NodeHash)
+			})
+		}
+	})
 }
 
 type queryTestDelayedAccountHandler struct {

@@ -15,9 +15,15 @@ import (
 	tmrpctypes "github.com/tendermint/tendermint/rpc/jsonrpc/types"
 )
 
-const ethMaxFeeHistoryBlocks = 1024
+const (
+	ethMaxFeeHistoryBlocks  = 1024
+	ethMaxRewardPercentiles = 100
+)
 
-var errInvalidGovGasValues = errors.New("gov_params gas values must be non-negative decimal strings")
+var (
+	errInvalidGovGasValues      = errors.New("gov_params gas values must be non-negative decimal strings")
+	errEthRewardPercentileLimit = ethInvalidParams("rewardPercentiles must have at most %d values", ethMaxRewardPercentiles)
+)
 
 type ethGasParams struct {
 	blockGasLimit uint64
@@ -135,9 +141,8 @@ func ethFeeHistory(ctx *tmrpctypes.Context, blockCount gethmath.HexOrDecimal64, 
 }
 
 func validateEthRewardPercentiles(percentiles []float64) error {
-	const maxPercentiles = 100
-	if len(percentiles) > maxPercentiles {
-		return ethInvalidParams("rewardPercentiles must have at most %d values", maxPercentiles)
+	if len(percentiles) > ethMaxRewardPercentiles {
+		return errEthRewardPercentileLimit
 	}
 	for i, p := range percentiles {
 		if math.IsNaN(p) || math.IsInf(p, 0) || p < 0 || p > 100 || (i > 0 && p < percentiles[i-1]) {

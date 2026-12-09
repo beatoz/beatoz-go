@@ -36,8 +36,12 @@ func ethSendRawTransaction(ctx *tmrpctypes.Context, data []byte) (common.Hash, e
 	if err != nil {
 		return common.Hash{}, err
 	}
-	if decoded.ChainId().Cmp(chainID) != 0 {
-		return common.Hash{}, fmt.Errorf("invalid chain id for signer: have %s want %s", decoded.ChainId(), chainID)
+	haveChainID := decoded.ChainId()
+	if haveChainID.BitLen() > 256 {
+		return common.Hash{}, errors.New("invalid chain id for signer")
+	}
+	if haveChainID.Cmp(chainID) != 0 {
+		return common.Hash{}, fmt.Errorf("invalid chain id for signer: have %s want %s", haveChainID, chainID)
 	}
 	from, err := ethtypes.Sender(ethtypes.NewEIP155Signer(chainID), &decoded)
 	if err != nil {

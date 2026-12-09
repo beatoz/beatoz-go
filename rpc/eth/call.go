@@ -18,6 +18,11 @@ import (
 	tmrpctypes "github.com/tendermint/tendermint/rpc/jsonrpc/types"
 )
 
+const (
+	maxEthRevertReason    = 1024
+	ethRevertDataTooLarge = "execution reverted: revert data exceeds 16384 bytes"
+)
+
 type ethCallArgs struct {
 	From                 *common.Address `json:"from"`
 	To                   *common.Address `json:"to"`
@@ -98,9 +103,13 @@ func ethQueryVM(ctx *tmrpctypes.Context, path string, req *ctrlertypes.EthCallRe
 	if err := jsonx.Unmarshal(value, &result); err != nil {
 		return nil, err
 	}
+	// QueryEth supplies the diagnostic in vmErr when it omits oversized revert data.
+	if result.Err == ethRevertDataTooLarge {
+		return nil, &ethRPCError{code: 3, message: result.Err}
+	}
 	if result.Err == vm.ErrExecutionReverted.Error() {
 		message := result.Err
-		if reason, err := abi.UnpackRevert(result.ReturnData); err == nil {
+		if reason, err := abi.UnpackRevert(result.ReturnData); err == nil && len(reason) <= maxEthRevertReason {
 			message += ": " + reason
 		}
 		return nil, &ethRPCError{code: 3, message: message, data: ethData(result.ReturnData)}

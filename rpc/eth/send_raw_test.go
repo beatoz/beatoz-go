@@ -277,6 +277,12 @@ func TestEthSendRawTransactionRejectsLegacy(t *testing.T) {
 	ethRequireRawError(t, response, -32000, fmt.Sprintf("invalid chain id for signer: have %s want %s", wrongChainID, chainID))
 	require.Empty(t, fixture.broadcasts)
 
+	oversizedChainID := new(big.Int).Lsh(big.NewInt(1), 256)
+	signed = ethSignRawTestTx(t, ethRawTestLegacyTx(), ethtypes.NewEIP155Signer(oversizedChainID))
+	response = ethServerRequest(t, handler, "eth_sendRawTransaction", ethRawTestParams(t, signed))
+	ethRequireRawError(t, response, -32000, "invalid chain id for signer")
+	require.Empty(t, fixture.broadcasts)
+
 	for _, tt := range []struct {
 		name string
 		r, s *big.Int

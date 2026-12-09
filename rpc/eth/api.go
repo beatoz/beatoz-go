@@ -130,12 +130,17 @@ func (*ethAPI) MaxPriorityFeePerGas() (string, error) {
 	return ethMaxPriorityFeePerGas(ethTMContext())
 }
 
-func (*ethAPI) FeeHistory(blockCount math.HexOrDecimal64, newestBlock ethBlockNumberParam, rewardPercentiles *[]float64) (*ethFeeHistoryResult, error) {
+func (*ethAPI) FeeHistory(blockCount ethFeeHistoryBlockCount, newestBlock ethBlockNumberParam, rewardPercentiles *json.RawMessage) (*ethFeeHistoryResult, error) {
 	var percentiles []float64
 	if rewardPercentiles != nil {
-		percentiles = *rewardPercentiles
+		if jsonArrayExceedsLimit(*rewardPercentiles, ethMaxRewardPercentiles) {
+			return nil, errEthRewardPercentileLimit
+		}
+		if err := json.Unmarshal(*rewardPercentiles, &percentiles); err != nil {
+			return nil, ethInvalidParams("invalid argument 2: %v", boundedNumberError(err))
+		}
 	}
-	return ethFeeHistory(ethTMContext(), blockCount, newestBlock, percentiles)
+	return ethFeeHistory(ethTMContext(), math.HexOrDecimal64(blockCount), newestBlock, percentiles)
 }
 
 func (*netAPI) Version() (string, error) {

@@ -38,7 +38,7 @@ func (addresses *ethLogAddresses) UnmarshalJSON(data []byte) error {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	token, err := dec.Token()
 	if err != nil {
-		return err
+		return boundedNumberError(err)
 	}
 	set := make(ethLogAddresses)
 	add := func(token json.Token) error {
@@ -59,7 +59,7 @@ func (addresses *ethLogAddresses) UnmarshalJSON(data []byte) error {
 		for dec.More() {
 			value, err := dec.Token()
 			if err != nil {
-				return err
+				return boundedNumberError(err)
 			}
 			if err := add(value); err != nil {
 				return err
@@ -79,7 +79,7 @@ func ethDecodeTopicArray[T any](data []byte, limit int) ([]T, error) {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	token, err := dec.Token()
 	if err != nil {
-		return nil, err
+		return nil, boundedNumberError(err)
 	}
 	if token != json.Delim('[') {
 		return nil, errors.New("expected topic array")

@@ -16,7 +16,10 @@ import (
 const (
 	// batchItemLimit caps requests per batch (go-ethereum defaults to 1000).
 	// Queries share the ABCI lock with block execution.
-	batchItemLimit = 100
+	batchItemLimit     = 100
+	requestIDLimit     = 256 // bytes of raw JSON, including string quotes
+	requestMethodLimit = 256 // bytes of decoded UTF-8
+	errorValueLimit    = 256 // bytes of input to include in parameter diagnostics
 	// batchResponseSizeLimit caps batch response bytes (go-ethereum defaults to 25 * 1000 * 1000 bytes).
 	batchResponseSizeLimit = 10 << 20
 	// httpBodyLimit caps request body bytes, matching go-ethereum's 5 * 1024 * 1024 bytes.

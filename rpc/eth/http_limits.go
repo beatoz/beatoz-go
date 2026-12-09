@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"mime"
 	"net/http"
 
 	"github.com/rs/cors"
@@ -28,21 +29,30 @@ func newEthRPCHandler(corsOrigins []string) (http.Handler, error) {
 			http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
 			return
 		}
-		if r.ContentLength < 0 {
-			// Verify the entire chunked body before a valid JSON prefix can execute.
-			body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, httpBodyLimit))
-			if err != nil {
-				var tooLarge *http.MaxBytesError
-				if errors.As(err, &tooLarge) {
-					http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
-				} else {
-					http.Error(w, "unable to read request body", http.StatusBadRequest)
-				}
+		body, err := readEthHTTPBody(w, r)
+		var replay io.Reader = bytes.NewReader(body)
+		if err != nil {
+			var tooLarge *http.MaxBytesError
+			if errors.As(err, &tooLarge) {
+				http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
 				return
 			}
-			r.Body = io.NopCloser(bytes.NewReader(body))
-			r.ContentLength = int64(len(body))
+			if r.ContentLength < 0 {
+				http.Error(w, "unable to read request body", http.StatusBadRequest)
+				return
+			}
+			// Geth handles fixed-length read errors after any complete JSON prefix.
+			replay = io.MultiReader(replay, ethBodyReadError{err})
 		}
+		mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+		if err == nil && (mediaType == "application/json" || mediaType == "application/json-rpc" || mediaType == "application/jsonrequest") {
+			if id, message := requestLimits(body); message != "" {
+				writeRequestLimitError(w, id, message)
+				return
+			}
+		}
+		r.Body = io.NopCloser(replay)
+		r.ContentLength = int64(len(body))
 		server.ServeHTTP(w, r)
 	})
 	if len(corsOrigins) > 0 {
@@ -59,4 +69,14 @@ func newEthRPCHandler(corsOrigins []string) (http.Handler, error) {
 		}
 		handler.ServeHTTP(w, r)
 	}), nil
+}
+
+type ethBodyReadError struct{ err error }
+
+func (e ethBodyReadError) Read([]byte) (int, error) { return 0, e.err }
+
+func readEthHTTPBody(w http.ResponseWriter, r *http.Request) ([]byte, error) {
+	buf := bytes.NewBuffer(make([]byte, 0, min(max(r.ContentLength, 0)+1, 64<<10)))
+	_, err := buf.ReadFrom(http.MaxBytesReader(w, r.Body, httpBodyLimit))
+	return buf.Bytes(), err
 }

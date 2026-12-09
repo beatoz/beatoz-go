@@ -8,10 +8,38 @@ import (
 	"strings"
 
 	"github.com/beatoz/beatoz-go/types/xerrors"
+	gethmath "github.com/ethereum/go-ethereum/common/math"
 	gethrpc "github.com/ethereum/go-ethereum/rpc"
 	tmrpccore "github.com/tendermint/tendermint/rpc/core"
 	tmrpctypes "github.com/tendermint/tendermint/rpc/jsonrpc/types"
 )
+
+type ethFeeHistoryBlockCount gethmath.HexOrDecimal64
+
+func (count *ethFeeHistoryBlockCount) UnmarshalJSON(data []byte) error {
+	if len(data) <= errorValueLimit {
+		return (*gethmath.HexOrDecimal64)(count).UnmarshalJSON(data)
+	}
+	// Geth accepts arbitrarily many leading zeroes and quotes the entire input on error.
+	// Parse the same literal without constructing that diagnostic.
+	var input string
+	if json.Unmarshal(data, &input) == nil && len(input) == len(data)-2 {
+		// HexOrDecimal64 accepts only literal digits, without JSON escapes.
+		if n, ok := gethmath.ParseUint64(input); ok {
+			*count = ethFeeHistoryBlockCount(n)
+			return nil
+		}
+	}
+	return errors.New("invalid hex or decimal integer")
+}
+
+// encoding/json includes the entire number in float64 overflow errors.
+func boundedNumberError(err error) error {
+	if e, ok := err.(*json.UnmarshalTypeError); ok && len(e.Value) > errorValueLimit {
+		e.Value = "number"
+	}
+	return err
+}
 
 // go-ethereum decodes both the earliest tag and numeric zero to zero.
 // This chain has no block 0, so the tag must be remembered.
