@@ -8,6 +8,7 @@ import (
 	cfg "github.com/beatoz/beatoz-go/cmd/config"
 	"github.com/beatoz/beatoz-go/ctrlers/gov/proposal"
 	supplymock "github.com/beatoz/beatoz-go/ctrlers/mocks/supply"
+	upgrademock "github.com/beatoz/beatoz-go/ctrlers/mocks/upgrade"
 	"github.com/beatoz/beatoz-go/ctrlers/supply"
 	ctrlertypes "github.com/beatoz/beatoz-go/ctrlers/types"
 	"github.com/beatoz/beatoz-go/ledger/common"
@@ -386,9 +387,9 @@ func TestStartVotingHeightUpperBound(t *testing.T) {
 		delay     int64
 		wantError bool
 	}{
-		{name: "before_btip61", height: 499_999, delay: maxDelay + 1},
-		{name: "btip61_max_delay", height: 500_000, delay: maxDelay},
-		{name: "btip61_over_max_delay", height: 500_000, delay: maxDelay + 1, wantError: true},
+		{name: "before_btip61", height: 999_999, delay: maxDelay + 1},
+		{name: "btip61_max_delay", height: 1_000_000, delay: maxDelay},
+		{name: "btip61_over_max_delay", height: 1_000_000, delay: maxDelay + 1, wantError: true},
 	} {
 		start := test.height + test.delay
 		tx := web3.NewTrxProposal(
@@ -399,7 +400,7 @@ func TestStartVotingHeightUpperBound(t *testing.T) {
 		txctx := &ctrlertypes.TrxContext{
 			BlockContext: ctrlertypes.TempBlockContext(
 				"0xbea701", test.height, time.Now(),
-				govCtrler, acctMock, nil, supplymock.NewSupplyHandlerMock(), vpowMock),
+				govCtrler, acctMock, nil, supplymock.NewSupplyHandlerMock(), vpowMock, nil),
 			Tx:     tx,
 			TxHash: bytes.RandBytes(32),
 			Exec:   true,
@@ -444,4 +445,169 @@ func TestInitNewGovParam(t *testing.T) {
 	})
 	require.NoError(t, localGovCtrler.InitMaxVotingStartDelayBlocks())
 	require.EqualValues(t, 100, localGovCtrler.MaxVotingStartDelayBlocks())
+}
+
+func TestInitMinUpgradeDelayBlocks(t *testing.T) {
+	defaultValue := ctrlertypes.DefaultGovParams().MinUpgradeDelayBlocks()
+
+	for _, test := range []struct {
+		name    string
+		initial int64
+		value   int64
+		stored  bool
+	}{
+		{name: "init_default_value", initial: 0, value: defaultValue, stored: true},
+		{name: "keep_existing_value", initial: 100, value: 100},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			localCfg := cfg.DefaultConfig("0x1234")
+			localCfg.SetRoot(t.TempDir())
+
+			localGovCtrler, err := NewGovCtrler(localCfg, tmlog.NewNopLogger())
+			require.NoError(t, err)
+			t.Cleanup(func() {
+				require.NoError(t, localGovCtrler.Close())
+			})
+			localGovCtrler.GovParams = *ctrlertypes.DefaultGovParams()
+			localGovCtrler.GovParams.SetValue(func(v *ctrlertypes.GovParamsProto) {
+				v.MinUpgradeDelayBlocks = test.initial
+			})
+
+			require.NoError(t, localGovCtrler.InitMinUpgradeDelayBlocks())
+			require.Equal(t, test.value, localGovCtrler.MinUpgradeDelayBlocks())
+
+			_, _, xerr := localGovCtrler.Commit()
+			require.NoError(t, xerr)
+			item, xerr := localGovCtrler.govState.Get(common.LedgerKeyGovParams(), true)
+			if !test.stored {
+				require.Equal(t, xerrors.ErrNotFoundResult, xerr)
+				return
+			}
+			require.NoError(t, xerr)
+			require.Equal(t, test.value, item.(*ctrlertypes.GovParams).MinUpgradeDelayBlocks())
+		})
+	}
+}
+
+func TestValidateUpgradeProposal(t *testing.T) {
+	proposer := vpowMock.PickAddress(vpowMock.ValCnt - 1)
+	period := govCtrler.MinVotingPeriodBlocks()
+	minDelay := govCtrler.MinUpgradeDelayBlocks()
+
+	for _, test := range []struct {
+		name       string
+		chainID    string
+		height     int64
+		options    [][]byte
+		noHandler  bool
+		handlerErr xerrors.XError
+		errMsg     string
+		handled    bool
+	}{
+		{name: "before_btip64", chainID: "0xbea701", height: 999_999, options: [][]byte{[]byte("not json")}},
+		{name: "valid", chainID: config.ChainIdHex(), height: 10, options: [][]byte{upgradeOption(t, "v2", 100)}, handled: true},
+		{name: "two_options", chainID: config.ChainIdHex(), height: 10, options: [][]byte{upgradeOption(t, "v2", 100), upgradeOption(t, "v3", 100)}, errMsg: "upgrade proposal must have exactly one option"},
+		{name: "invalid_json", chainID: config.ChainIdHex(), height: 10, options: [][]byte{[]byte("not json")}, errMsg: xerrors.ErrInvalidTrxPayloadParams.Error()},
+		{name: "invalid_option", chainID: config.ChainIdHex(), height: 10, options: [][]byte{upgradeOption(t, "v 2", 100)}, errMsg: "invalid character in upgrade name"},
+		{name: "no_upgrade_handler", chainID: config.ChainIdHex(), height: 10, options: [][]byte{upgradeOption(t, "v2", 100)}, noHandler: true, errMsg: "upgrade handler is not set"},
+		{name: "upgrade_handler_error", chainID: config.ChainIdHex(), height: 10, options: [][]byte{upgradeOption(t, "v2", 100)}, handlerErr: xerrors.NewOrdinary("handler error"), errMsg: "handler error", handled: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			start := test.height + 1
+			applyHeight := start + period + govCtrler.LazyApplyingBlocks()
+			tx := web3.NewTrxProposal(
+				proposer, types.ZeroAddress(), 1, defMinGas, defGasPrice,
+				"test upgrade proposal", start, period, applyHeight,
+				proposal.PROPOSAL_UPGRADE, test.options...)
+
+			upgradeMock := upgrademock.NewUpgradeHandlerMock()
+			upgradeMock.ValidateErr = test.handlerErr
+			var upgradeHandler ctrlertypes.IUpgradeHandler
+			if !test.noHandler {
+				upgradeHandler = upgradeMock
+			}
+			txctx := &ctrlertypes.TrxContext{
+				BlockContext: ctrlertypes.TempBlockContext(
+					test.chainID, test.height, time.Now(),
+					govCtrler, acctMock, nil, supplymock.NewSupplyHandlerMock(), vpowMock, upgradeHandler),
+				Tx:     tx,
+				TxHash: bytes.RandBytes(32),
+				Exec:   true,
+			}
+
+			xerr := govCtrler.ValidateTrx(txctx)
+			if test.errMsg != "" {
+				require.ErrorContains(t, xerr, test.errMsg)
+			} else {
+				require.NoError(t, xerr)
+			}
+			if !test.handled {
+				require.Nil(t, upgradeMock.ValidatedOpt)
+				return
+			}
+			require.Equal(t, "v2", upgradeMock.ValidatedOpt.Name)
+			require.EqualValues(t, 100, upgradeMock.ValidatedOpt.Height)
+			require.Equal(t, applyHeight, upgradeMock.ValidatedApplyHeight)
+			require.Equal(t, minDelay, upgradeMock.MinDelayBlocks)
+		})
+	}
+}
+
+func TestApplyUpgradeProposal(t *testing.T) {
+	for _, test := range []struct {
+		name       string
+		chainID    string
+		height     int64
+		option     []byte
+		handlerErr xerrors.XError
+		status     string
+		reserved   bool
+	}{
+		{name: "before_btip64", chainID: "0xbea701", height: 999_999, option: upgradeOption(t, "v2", 1_100_000), status: "applied"},
+		{name: "valid", chainID: config.ChainIdHex(), height: 10, option: upgradeOption(t, "v2", 100), status: "applied", reserved: true},
+		{name: "invalid_json", chainID: config.ChainIdHex(), height: 10, option: []byte("not json"), status: "rejected"},
+		{name: "invalid_option", chainID: config.ChainIdHex(), height: 10, option: upgradeOption(t, "v 2", 100), status: "rejected"},
+		{name: "upgrade_handler_error", chainID: config.ChainIdHex(), height: 10, option: upgradeOption(t, "v2", 100), handlerErr: xerrors.NewOrdinary("handler error"), status: "rejected"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			localCfg := cfg.DefaultConfig("0x1234")
+			localCfg.SetRoot(t.TempDir())
+
+			localGovCtrler, err := NewGovCtrler(localCfg, tmlog.NewNopLogger())
+			require.NoError(t, err)
+			t.Cleanup(func() {
+				require.NoError(t, localGovCtrler.Close())
+			})
+			localGovCtrler.GovParams = *ctrlertypes.DefaultGovParams()
+
+			upgradeMock := upgrademock.NewUpgradeHandlerMock()
+			upgradeMock.ReserveErr = test.handlerErr
+
+			txHash := bytes.RandBytes(32)
+			prop := proposal.NewGovProposal(proposal.PROPOSAL_UPGRADE, txHash, 1, 1, 1, test.height)
+			prop.AddOption(test.option)
+			require.NotNil(t, prop.UpdateMajorOption())
+			require.NoError(t, localGovCtrler.govState.Set(common.LedgerKeyFrozenProp(txHash), prop, true))
+
+			bctx := ctrlertypes.TempBlockContext(test.chainID, test.height, time.Now(), localGovCtrler, nil, nil, nil, nil, upgradeMock)
+			evts, xerr := localGovCtrler.BeginBlock(bctx)
+			require.NoError(t, xerr)
+			if !types.IsBTIP63(bctx.ChainID(), bctx.Height()) {
+				evts, xerr = localGovCtrler.EndBlock(bctx)
+				require.NoError(t, xerr)
+			}
+			require.Len(t, evts, 1)
+			require.Equal(t, test.status, string(evts[0].Attributes[0].Key))
+
+			if !test.reserved {
+				require.Nil(t, upgradeMock.ReservedOpt)
+				return
+			}
+			require.Equal(t, "v2", upgradeMock.ReservedOpt.Name)
+			require.EqualValues(t, 100, upgradeMock.ReservedOpt.Height)
+			require.EqualValues(t, txHash, upgradeMock.ReservedTxHash)
+			require.Equal(t, test.height, upgradeMock.ReservedApplyHeight)
+			require.Equal(t, localGovCtrler.MinUpgradeDelayBlocks(), upgradeMock.MinDelayBlocks)
+		})
+	}
 }

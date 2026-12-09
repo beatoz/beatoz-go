@@ -27,6 +27,20 @@ func newStateTestLedger(t *testing.T) (*StateLedger, func()) {
 	return ledger, cleanup
 }
 
+func TestStateLedger_SetInitialVersion(t *testing.T) {
+	ledger, cleanup := newStateTestLedger(t)
+	defer cleanup()
+
+	require.NoError(t, ledger.SetInitialVersion(100))
+	_, version, xerr := ledger.Commit()
+	require.NoError(t, xerr)
+	require.EqualValues(t, 100, version)
+	require.EqualValues(t, 100, ledger.Version())
+
+	require.NoError(t, ledger.Close())
+	require.ErrorContains(t, ledger.SetInitialVersion(100), "state ledger is closed")
+}
+
 func TestStateLedger_Cache_Write(t *testing.T) {
 	for _, exec := range []bool{false, true} {
 		ledger, cleanup := newStateTestLedger(t)

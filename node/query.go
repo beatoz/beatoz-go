@@ -106,6 +106,8 @@ func (ctrler *BeatozApp) Query(req abcitypes.RequestQuery) abcitypes.ResponseQue
 		response.Value, xerr = ctrler.vmCtrler.QueryEth(req, blockGasLimit)
 	case "eth_getStorageAt":
 		response.Value, xerr = ctrler.vmCtrler.QueryStorageAt(req)
+	case "upgrade_reserved", "upgrade_completed":
+		response.Value, xerr = ctrler.upgradeCtrler.Query(req)
 	case "txn":
 		txn := ctrler.metaDB.Txn()
 		response.Value, xerr = []byte(fmt.Sprintf("\"%d\"", txn)), nil

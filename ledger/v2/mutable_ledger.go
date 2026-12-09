@@ -320,6 +320,23 @@ func (ledger *MutableLedger) Commit() ([]byte, int64, xerrors.XError) {
 	return hash, version, nil
 }
 
+func (ledger *MutableLedger) SetInitialVersion(ver int64) xerrors.XError {
+	ledger.mtx.Lock()
+	defer ledger.mtx.Unlock()
+
+	if ledger.closed() {
+		return xerrors.NewOrdinary("mutable ledger is closed")
+	}
+	if ver <= 0 {
+		return xerrors.NewOrdinary("invalid initial version").Wrapf("version: %d", ver)
+	}
+	if ledger.tree.Version() != 0 {
+		return xerrors.NewOrdinary("initial version can not be set on a saved tree").Wrapf("version: %d", ledger.tree.Version())
+	}
+	ledger.tree.SetInitialVersion(uint64(ver))
+	return nil
+}
+
 func (ledger *MutableLedger) Version() int64 {
 	ledger.mtx.RLock()
 	defer ledger.mtx.RUnlock()

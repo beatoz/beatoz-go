@@ -12,14 +12,14 @@ import (
 var lastBlockCtx *ctrlertypes.BlockContext
 var currBlockCtx *ctrlertypes.BlockContext
 
-func InitBlockCtxWith(chainId string, h int64, g ctrlertypes.IGovHandler, a ctrlertypes.IAccountHandler, e ctrlertypes.IEVMHandler, su ctrlertypes.ISupplyHandler, vp ctrlertypes.IVPowerHandler) *ctrlertypes.BlockContext {
+func InitBlockCtxWith(chainId string, h int64, g ctrlertypes.IGovHandler, a ctrlertypes.IAccountHandler, e ctrlertypes.IEVMHandler, su ctrlertypes.ISupplyHandler, vp ctrlertypes.IVPowerHandler, up ctrlertypes.IUpgradeHandler) *ctrlertypes.BlockContext {
 	currBlockCtx = ctrlertypes.NewBlockContext(abcitypes.RequestBeginBlock{
 		Header: types2.Header{
 			ChainID: chainId,
 			Height:  h,
 			Time:    time.Now(),
 		},
-	}, g, a, e, su, vp)
+	}, g, a, e, su, vp, up)
 	return currBlockCtx
 }
 
@@ -61,7 +61,7 @@ func NextBlockCtxOf(bctx *ctrlertypes.BlockContext) *ctrlertypes.BlockContext {
 	if bctx == nil {
 		bctx = lastBlockCtx
 	}
-	return InitBlockCtxWith(bctx.ChainID(), bctx.Height()+1, bctx.GovHandler, bctx.AcctHandler, bctx.EVMHandler, bctx.SupplyHandler, bctx.VPowerHandler)
+	return InitBlockCtxWith(bctx.ChainID(), bctx.Height()+1, bctx.GovHandler, bctx.AcctHandler, bctx.EVMHandler, bctx.SupplyHandler, bctx.VPowerHandler, bctx.UpgradeHandler)
 }
 
 func DoBeginBlock(ctrlers ...ctrlertypes.IBlockHandler) error {

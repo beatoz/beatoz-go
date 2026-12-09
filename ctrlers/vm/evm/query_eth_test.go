@@ -39,7 +39,7 @@ func Test_QueryEth(t *testing.T) {
 		abcitypes.RequestBeginBlock{
 			Header: tmproto.Header{ChainID: config.ChainIdHex(), Height: 1, Time: time.Unix(1, 0)},
 		},
-		govMock, acctHandler, ctrler, nil, nil,
+		govMock, acctHandler, ctrler, nil, nil, nil,
 	)
 	_, xerr := ctrler.BeginBlock(bctx)
 	require.NoError(t, xerr)
@@ -548,7 +548,7 @@ func Test_QueryEthHistoricalGasLimit(t *testing.T) {
 	for height := int64(1); height <= 2; height++ {
 		bctx := ctrlertypes.NewBlockContext(abcitypes.RequestBeginBlock{
 			Header: tmproto.Header{ChainID: config.ChainIdHex(), Height: height, Time: time.Unix(height, 0)},
-		}, govMock, acctHandler, ctrler, nil, nil)
+		}, govMock, acctHandler, ctrler, nil, nil, nil)
 		_, xerr := ctrler.BeginBlock(bctx)
 		require.NoError(t, xerr)
 		// Return GASLIMIT, NUMBER and a storage value that changes each block.

@@ -588,7 +588,7 @@ func Test_Unbonding_PartialSelfPower_Eligibility(t *testing.T) {
 	_, lastHeight, xerr := ctrler.Commit()
 	require.NoError(t, xerr)
 
-	_ = mocks.InitBlockCtxWith(config.ChainIdHex(), lastHeight+1, govMock, acctMock, nil, nil, ctrler)
+	_ = mocks.InitBlockCtxWith(config.ChainIdHex(), lastHeight+1, govMock, acctMock, nil, nil, ctrler, nil)
 	require.NoError(t, mocks.DoBeginBlock(ctrler))
 	h := mocks.CurrBlockHeight()
 
@@ -645,7 +645,7 @@ func Test_Unbonding_PartialSelfPower_Eligibility(t *testing.T) {
 	_, totalPower2 := ctrler2.Validators()
 	ctrler2.vpowLimiter.Reset(totalPower2, 100)
 
-	_ = mocks.InitBlockCtxWith(config.ChainIdHex(), h+1, govMock, acctMock, nil, nil, ctrler2)
+	_ = mocks.InitBlockCtxWith(config.ChainIdHex(), h+1, govMock, acctMock, nil, nil, ctrler2, nil)
 	require.NoError(t, mocks.DoBeginBlock(ctrler2))
 	_, xerr = doDelegate(ctrler2, degtee, degtee.Address(), 10_000_000, mocks.CurrBlockHeight())
 	require.NoError(t, xerr)

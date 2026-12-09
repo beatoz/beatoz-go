@@ -95,7 +95,7 @@ func Test_Limiter_CheckTxAfterBeginBlock(t *testing.T) {
 
 	_, lastHeight, xerr := ctrler.Commit()
 	require.NoError(t, xerr)
-	mocks.InitBlockCtxWith(cfg.ChainIdHex(), lastHeight+1, govMock, acctMock, nil, nil, ctrler)
+	mocks.InitBlockCtxWith(cfg.ChainIdHex(), lastHeight+1, govMock, acctMock, nil, nil, ctrler, nil)
 
 	// EndBlock initializes the CheckTx limiter for the next block.
 	doBeginBlockWithVotes(t, ctrler)

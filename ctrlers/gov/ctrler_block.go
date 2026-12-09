@@ -17,7 +17,7 @@ func (ctrler *GovCtrler) BeginBlock(blockCtx *types.BlockContext) ([]types2.Even
 	var evts []types2.Event
 
 	if types3.IsBTIP63(blockCtx.ChainID(), blockCtx.Height()) {
-		applied, rejected, xerr := ctrler.applyProposals(blockCtx.Height())
+		applied, rejected, xerr := ctrler.applyProposals(blockCtx)
 		if xerr != nil {
 			return nil, xerr
 		}
@@ -84,7 +84,7 @@ func (ctrler *GovCtrler) EndBlock(ctx *types.BlockContext) ([]types2.Event, xerr
 	}
 
 	if !types3.IsBTIP63(ctx.ChainID(), ctx.Height()) {
-		applied, rejected, xerr := ctrler.applyProposals(ctx.Height())
+		applied, rejected, xerr := ctrler.applyProposals(ctx)
 		if xerr != nil {
 			return nil, xerr
 		}

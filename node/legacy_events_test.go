@@ -26,12 +26,12 @@ func TestLegacyTransactionEventVectors(t *testing.T) {
 			{"f02ec871fbd6275a725d6a1405f773eae932d6c7f652688de3c8938e8815a242", "804fca494e85f64cb1fd3eb8dacd8ad2a56df4a6acf1972ac335a0a34647804f"},
 			{"", "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"},
 		},
-		500_000: {
+		1_000_000: {
 			{"53a582b695aba25b8047c47d44be6bf4e0677385ee8f712911129c4842439c91", "804fca494e85f64cb1fd3eb8dacd8ad2a56df4a6acf1972ac335a0a34647804f"},
 			{"", "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"},
 		},
 	}
-	for _, height := range []int64{194_849, 194_850, 500_000, math.MaxInt64 - 1, math.MaxInt64} {
+	for _, height := range []int64{194_849, 194_850, 999_999, 1_000_000, math.MaxInt64 - 1, math.MaxInt64} {
 		for _, version := range []int{0, 1} {
 			for _, fail := range []bool{false, true} {
 				t.Run(fmt.Sprintf("height_%d/v%d/failure_%t", height, version, fail), func(t *testing.T) {
@@ -75,8 +75,10 @@ func TestLegacyTransactionEventVectors(t *testing.T) {
 					events, err := json.Marshal(resp.Events)
 					require.NoError(t, err)
 					vectorHeight := height
-					if height > 500_000 {
-						vectorHeight = 500_000
+					if height > 1_000_000 {
+						vectorHeight = 1_000_000
+					} else if height == 999_999 {
+						vectorHeight = 194_850
 					}
 					result := 0
 					if fail {

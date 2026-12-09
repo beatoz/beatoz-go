@@ -245,7 +245,7 @@ func Test_NewTrxContext_PayerFlag(t *testing.T) {
 }
 
 func newTrxCtx(tx *ctrlertypes.Trx, height int64) (*ctrlertypes.TrxContext, xerrors.XError) {
-	bctx := ctrlertypes.TempBlockContext(chainId.Hex(), height, time.Now(), govMock, acctMock, nil, nil, nil)
+	bctx := ctrlertypes.TempBlockContext(chainId.Hex(), height, time.Now(), govMock, acctMock, nil, nil, nil, nil)
 	bz, _ := tx.Encode()
 	return ctrlertypes.NewTrxContext(bz, bctx, true)
 }
@@ -400,17 +400,17 @@ func Test_TrxContext_EventRoot_ForkBoundaries(t *testing.T) {
 		{194_849, legacyRoot},
 		{194_850, btip27Root},
 		{194_851, btip27Root},
-		{499_999, btip27Root},
-		{500_000, btip48Root},
-		{500_001, btip48Root},
+		{999_999, btip27Root},
+		{1_000_000, btip48Root},
+		{1_000_001, btip48Root},
 		// Revisit older heights to catch any sticky, process-wide fork selection.
-		{499_999, btip27Root},
+		{999_999, btip27Root},
 		{194_849, legacyRoot},
 	}
 	for _, tt := range tests {
 		t.Run(fmt.Sprintf("height_%d", tt.height), func(t *testing.T) {
 			txctx := &ctrlertypes.TrxContext{
-				BlockContext: ctrlertypes.TempBlockContext("0xbea701", tt.height, time.Now(), govMock, acctMock, nil, nil, nil),
+				BlockContext: ctrlertypes.TempBlockContext("0xbea701", tt.height, time.Now(), govMock, acctMock, nil, nil, nil, nil),
 				Events: []abcitypes.Event{
 					{Type: "tx", Attributes: []abcitypes.EventAttribute{
 						{Key: []byte("from"), Value: []byte("A")},
@@ -476,7 +476,7 @@ func Test_TrxContext_EventRootBTIP48(t *testing.T) {
 				}
 			}
 			txctx := &ctrlertypes.TrxContext{
-				BlockContext: ctrlertypes.TempBlockContext("0xbea701", 500_000, time.Now(), govMock, acctMock, nil, nil, nil),
+				BlockContext: ctrlertypes.TempBlockContext("0xbea701", 1_000_000, time.Now(), govMock, acctMock, nil, nil, nil, nil),
 				Events:       events,
 			}
 			tree, root := txctx.EventRoot()

@@ -277,7 +277,7 @@ func TestTrxContextAcceptsSignersAcrossChains(t *testing.T) {
 						require.NoError(t, err)
 						bz, err := tx.Encode()
 						require.NoError(t, err)
-						bctx := ctrlertypes.TempBlockContext(id.Hex(), height, time.Time{}, govMock, nil, nil, nil, nil)
+						bctx := ctrlertypes.TempBlockContext(id.Hex(), height, time.Time{}, govMock, nil, nil, nil, nil, nil)
 						_, xerr := ctrlertypes.NewTrxContext(bz, bctx, exec)
 						require.NoError(t, xerr)
 					})
