@@ -9,6 +9,7 @@ import (
 	"github.com/beatoz/beatoz-go/ctrlers/mocks"
 	govmock "github.com/beatoz/beatoz-go/ctrlers/mocks/gov"
 	ctrlertypes "github.com/beatoz/beatoz-go/ctrlers/types"
+	"github.com/beatoz/beatoz-go/genesis"
 	"github.com/beatoz/beatoz-go/ledger/common"
 	"github.com/beatoz/beatoz-go/types/xerrors"
 	"github.com/stretchr/testify/require"
@@ -50,6 +51,29 @@ func Test_BeginBlock_LedgerVersion(t *testing.T) {
 				require.NoError(t, mocks.DoAllProcess(ctrler))
 				require.Equal(t, version, ctrler.upgradeState.Version())
 			}
+		})
+	}
+}
+
+func Test_InitLedger(t *testing.T) {
+	for _, test := range []struct {
+		name           string
+		initBinVersion string
+		errMsg         string
+	}{
+		{name: "same_binary", initBinVersion: "v2"},
+		{name: "other_binary", initBinVersion: "v3", errMsg: "wrong binary"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			ctrler := newTestUpgradeCtrler(t, common.LedgerV2)
+			ctrler.SetMigration("v2", nil)
+
+			xerr := ctrler.InitLedger(&genesis.GenesisAppState{InitBinVersion: test.initBinVersion})
+			if test.errMsg != "" {
+				require.ErrorContains(t, xerr, test.errMsg)
+				return
+			}
+			require.NoError(t, xerr)
 		})
 	}
 }

@@ -9,7 +9,7 @@ import (
 	"github.com/holiman/uint256"
 )
 
-const upgradeName = "e2e-v2"
+const UpgradeName = "e2e-v2"
 
 func (ctrler *BeatozApp) migrate(_ *ctrlertypes.BlockContext) xerrors.XError {
 	addr, err := hex.DecodeString("000000000000000000000000000000000000E2E0")

@@ -8,6 +8,7 @@ import (
 
 	cfg "github.com/beatoz/beatoz-go/cmd/config"
 	ctrlertypes "github.com/beatoz/beatoz-go/ctrlers/types"
+	"github.com/beatoz/beatoz-go/genesis"
 	"github.com/beatoz/beatoz-go/ledger"
 	"github.com/beatoz/beatoz-go/ledger/common"
 	"github.com/beatoz/beatoz-go/types/xerrors"
@@ -57,7 +58,18 @@ func (ctrler *UpgradeCtrler) SetMigration(name string, fn func(*ctrlertypes.Bloc
 	ctrler.migration = fn
 }
 
-func (ctrler *UpgradeCtrler) InitLedger(_ interface{}) xerrors.XError {
+func (ctrler *UpgradeCtrler) InitLedger(req interface{}) xerrors.XError {
+	ctrler.mtx.RLock()
+	defer ctrler.mtx.RUnlock()
+
+	genAppState, ok := req.(*genesis.GenesisAppState)
+	if !ok {
+		return xerrors.ErrInitChain.Wrapf("wrong parameter: UpgradeCtrler::InitLedger requires *genesis.GenesisAppState")
+	}
+	if genAppState.InitBinVersion != ctrler.upgradeName {
+		return xerrors.NewOrdinary("wrong binary").Wrapf(
+			"binary upgrade name %q, initial binary version %q", ctrler.upgradeName, genAppState.InitBinVersion)
+	}
 	return nil
 }
 
@@ -135,7 +147,7 @@ func (ctrler *UpgradeCtrler) CheckUpgradeBinary(lastHeight int64) xerrors.XError
 		planName, planHeight = plan.Name(), plan.Height()
 	}
 	return xerrors.NewOrdinary("wrong binary").Wrapf(
-		"binary upgrade name %q, last applied upgrade %q, pending plan %q at %d, last height %d",
+		"binary upgrade name %q, current version %q, pending plan %q at %d, last height %d",
 		ctrler.upgradeName, lastName, planName, planHeight, lastHeight)
 }
 

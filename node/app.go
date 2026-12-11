@@ -105,7 +105,7 @@ func NewBeatozApp(config *cfg.Config, logger log.Logger) *BeatozApp {
 		rootConfig:    config,
 		logger:        logger,
 	}
-	app.upgradeCtrler.SetMigration(upgradeName, app.migrate)
+	app.upgradeCtrler.SetMigration(UpgradeName, app.migrate)
 
 	return app
 }
@@ -220,9 +220,17 @@ func (ctrler *BeatozApp) Info(info abcitypes.RequestInfo) abcitypes.ResponseInfo
 		}
 	}
 
-	if xerr := ctrler.upgradeCtrler.CheckUpgradeBinary(ctrler.lastBlockCtx.Height()); xerr != nil {
-		ctrler.logger.Error("failed to check upgrade binary", "error", xerr)
-		panic(xerr)
+	if !types.IsBTIP64(ctrler.lastBlockCtx.ChainID(), ctrler.lastBlockCtx.Height()+1) {
+		if UpgradeName != "" {
+			xerr := xerrors.NewOrdinary("wrong binary").Wrapf("binary upgrade name %q before BTIP64", UpgradeName)
+			ctrler.logger.Error("failed to check upgrade binary", "error", xerr)
+			panic(xerr)
+		}
+	} else if ctrler.lastBlockCtx.Height() > 0 {
+		if xerr := ctrler.upgradeCtrler.CheckUpgradeBinary(ctrler.lastBlockCtx.Height()); xerr != nil {
+			ctrler.logger.Error("failed to check upgrade binary", "error", xerr)
+			panic(xerr)
+		}
 	}
 
 	// create signers
@@ -281,9 +289,11 @@ func (ctrler *BeatozApp) InitChain(req abcitypes.RequestInitChain) abcitypes.Res
 		panic(xerr)
 	}
 
-	if xerr := ctrler.upgradeCtrler.InitLedger(nil); xerr != nil {
-		ctrler.logger.Error("fail to initialize upgrade controller", "error", xerr)
-		panic(xerr)
+	if types.IsBTIP64(req.ChainId, req.InitialHeight) {
+		if xerr := ctrler.upgradeCtrler.InitLedger(appState); xerr != nil {
+			ctrler.logger.Error("fail to initialize upgrade controller", "error", xerr)
+			panic(xerr)
+		}
 	}
 
 	appHash, err := appState.Hash()

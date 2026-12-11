@@ -5,7 +5,7 @@ import (
 	"github.com/beatoz/beatoz-go/types/xerrors"
 )
 
-const upgradeName = ""
+const UpgradeName = ""
 
 func (ctrler *BeatozApp) migrate(_ *ctrlertypes.BlockContext) xerrors.XError {
 	return nil
