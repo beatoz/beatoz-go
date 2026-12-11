@@ -29,8 +29,9 @@ func makeTestWallet(privateKeyByte byte) *web3.Wallet {
 
 func newTestBeatozApp(t *testing.T, wallets []*web3.Wallet) (*BeatozApp, *beatozLocalClient, func()) {
 	appState := genesis.GenesisAppState{
-		AssetHolders: make([]*genesis.GenesisAssetHolder, len(wallets)),
-		GovParams:    types.DefaultGovParams(),
+		AssetHolders:   make([]*genesis.GenesisAssetHolder, len(wallets)),
+		GovParams:      types.DefaultGovParams(),
+		InitBinVersion: UpgradeName,
 	}
 	for i, w := range wallets {
 		appState.AssetHolders[i] = &genesis.GenesisAssetHolder{
@@ -355,8 +356,9 @@ func Test_AsyncExecTrxContextBTIP35_AddFee(t *testing.T) {
 func Benchmark_TxLifeCycle(b *testing.B) {
 	wallets := make([]*web3.Wallet, 10000)
 	appState := genesis.GenesisAppState{
-		AssetHolders: make([]*genesis.GenesisAssetHolder, len(wallets)),
-		GovParams:    types.DefaultGovParams(),
+		AssetHolders:   make([]*genesis.GenesisAssetHolder, len(wallets)),
+		GovParams:      types.DefaultGovParams(),
+		InitBinVersion: UpgradeName,
 	}
 	for i := 0; i < len(wallets); i++ {
 		wallets[i] = web3.NewWallet(nil)

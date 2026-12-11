@@ -6,8 +6,9 @@ import (
 )
 
 type GenesisAppState struct {
-	AssetHolders []*GenesisAssetHolder  `json:"assetHolders"`
-	GovParams    *ctrlertypes.GovParams `json:"govParams"`
+	AssetHolders   []*GenesisAssetHolder  `json:"assetHolders"`
+	GovParams      *ctrlertypes.GovParams `json:"govParams"`
+	InitBinVersion string                 `json:"initBinVersion"`
 }
 
 func (ga *GenesisAppState) Hash() ([]byte, error) {
@@ -21,6 +22,11 @@ func (ga *GenesisAppState) Hash() ([]byte, error) {
 			if _, err := hasher.Write(h.Hash()); err != nil {
 				return nil, err
 			}
+		}
+	}
+	if ga.InitBinVersion != "" {
+		if _, err := hasher.Write([]byte(ga.InitBinVersion)); err != nil {
+			return nil, err
 		}
 	}
 	return hasher.Sum(nil), nil
