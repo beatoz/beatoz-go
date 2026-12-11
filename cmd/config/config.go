@@ -14,6 +14,8 @@ type Config struct {
 	*tmcfg.Config `mapstructure:",squash"`
 	App           appConfig `mapstructure:"app"`
 	chainId       *uint256.Int
+
+	EthRPC EthRPCConfig `mapstructure:"eth_rpc"`
 }
 
 type appConfig struct {
@@ -36,6 +38,8 @@ func DefaultConfig(chainId ...string) *Config {
 			QueryTimeout: time.Second,
 		},
 		chainId: cid,
+
+		EthRPC: DefaultEthRPCConfig(),
 	}
 }
 
@@ -53,6 +57,7 @@ func WriteConfigFile(path string, config *Config) error {
 		return err
 	}
 	suffix := []byte(fmt.Sprintf("\n# Beatoz application options\n[app]\nquery_timeout = %q\n", config.App.QueryTimeout))
+	suffix = append(suffix, config.EthRPC.tomlSection()...)
 	return os.WriteFile(path, append(bz, suffix...), 0644)
 }
 

@@ -92,6 +92,26 @@ func (ctrler *BeatozApp) Query(req abcitypes.RequestQuery) abcitypes.ResponseQue
 		response.Value, xerr = ctrler.govCtrler.Query(req)
 	case "vm_call", "vm_estimate_gas":
 		response.Value, xerr = ctrler.vmCtrler.Query(req)
+	case "eth_call", "eth_estimateGas":
+		const maxLoggedDataLen = 256
+		if req.Height < 0 {
+			req.Height = ctrler.lastBlockCtx.Height()
+			response.Height = req.Height
+		}
+		var blockGasLimit int64
+		blockGasLimit, xerr = ctrler.govCtrler.BlockGasLimitAt(req.Height)
+		if xerr != nil {
+			response.Codespace = "gov_params"
+			req.Data = req.Data[:min(len(req.Data), maxLoggedDataLen)]
+			break
+		}
+		response.Value, xerr = ctrler.vmCtrler.QueryEth(req, blockGasLimit)
+		if xerr != nil && len(req.Data) > maxLoggedDataLen {
+			req.Data = req.Data[:maxLoggedDataLen]
+		}
+	case "eth_getStorageAt":
+		response.Value, xerr = ctrler.vmCtrler.QueryStorageAt(req)
+		req.Data = req.Data[:min(len(req.Data), 256)]
 	case "upgrade_reserved", "upgrade_completed":
 		response.Value, xerr = ctrler.upgradeCtrler.Query(req)
 	case "txn":
