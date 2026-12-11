@@ -2,14 +2,11 @@ package eth
 
 import (
 	"context"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"math"
 	"math/big"
 
-	ctrlertypes "github.com/beatoz/beatoz-go/ctrlers/types"
-	"github.com/beatoz/beatoz-go/types"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	ethtypes "github.com/ethereum/go-ethereum/core/types"
@@ -17,10 +14,7 @@ import (
 	tmrpccore "github.com/tendermint/tendermint/rpc/core"
 	coretypes "github.com/tendermint/tendermint/rpc/core/types"
 	tmrpctypes "github.com/tendermint/tendermint/rpc/jsonrpc/types"
-	tmtypes "github.com/tendermint/tendermint/types"
 )
-
-const ethEmptyUncleHash = "0x1dcc4de8dec75d7aab85b567b6ccd41ad312451b948a7413f0a142fd40d49347"
 
 func ethGetBlockByNumber(ctx *tmrpctypes.Context, blockNumber ethBlockNumberParam, txDetails bool) (json.RawMessage, error) {
 	block, err := ethBlockByNumber(ctx, blockNumber)
@@ -79,11 +73,11 @@ func ethBlockByHash(ctx *tmrpctypes.Context, blockHash common.Hash) (*coretypes.
 	return block, nil
 }
 
-func ethBlockTransactionCount(block *coretypes.ResultBlock) *string {
+func ethBlockTransactionCount(block *coretypes.ResultBlock) *hexutil.Uint64 {
 	if block == nil || block.Block == nil {
 		return nil
 	}
-	count := ethQuantityUint64(uint64(len(block.Block.Txs)))
+	count := hexutil.Uint64(len(block.Block.Txs))
 	return &count
 }
 
@@ -95,15 +89,32 @@ func ethBlockTransactionByIndex(ctx *tmrpctypes.Context, block *coretypes.Result
 	if err != nil {
 		return nil, err
 	}
-	return ethTransactionAt(ctx, block, results, index)
-}
-
-func ethTransactionAt(ctx *tmrpctypes.Context, block *coretypes.ResultBlock, results *coretypes.ResultBlockResults, index uint64) (*ethTransaction, error) {
-	number, err := ethQuantityInt64(block.Block.Height)
+	included, err := ethTransactionAt(ctx, block, results, index)
 	if err != nil {
 		return nil, err
 	}
+	return included.transaction(), nil
+}
+
+type ethBlockHeader struct {
+	hash              common.Hash
+	number, timestamp hexutil.Uint64
+}
+
+func readEthBlockHeader(block *coretypes.ResultBlock) (ethBlockHeader, error) {
+	number, err := ethQuantityInt64(block.Block.Height)
+	if err != nil {
+		return ethBlockHeader{}, err
+	}
 	timestamp, err := ethQuantityInt64(block.Block.Time.Unix())
+	if err != nil {
+		return ethBlockHeader{}, err
+	}
+	return ethBlockHeader{hash: common.BytesToHash(block.BlockID.Hash), number: number, timestamp: timestamp}, nil
+}
+
+func ethTransactionAt(ctx *tmrpctypes.Context, block *coretypes.ResultBlock, results *coretypes.ResultBlockResults, index uint64) (*ethIncludedTransaction, error) {
+	header, err := readEthBlockHeader(block)
 	if err != nil {
 		return nil, err
 	}
@@ -111,7 +122,7 @@ func ethTransactionAt(ctx *tmrpctypes.Context, block *coretypes.ResultBlock, res
 	if err != nil {
 		return nil, err
 	}
-	return formatEthBlockTransaction(block, results.TxsResults[index], index, number, timestamp, chainID)
+	return readEthIncludedTransaction(header, results.TxsResults, block.Block.Txs[index], index, chainID)
 }
 
 func ethBlockResponse(ctx *tmrpctypes.Context, block *coretypes.ResultBlock, txDetails bool) (json.RawMessage, error) {
@@ -128,7 +139,7 @@ func ethBlockResponse(ctx *tmrpctypes.Context, block *coretypes.ResultBlock, txD
 	if err != nil {
 		return nil, err
 	}
-	var chainID string
+	var chainID *big.Int
 	if txDetails && len(block.Block.Txs) > 0 {
 		chainID, err = ethChainID(ctx)
 		if err != nil {
@@ -142,25 +153,16 @@ func ethBlockResponse(ctx *tmrpctypes.Context, block *coretypes.ResultBlock, txD
 	return json.Marshal(result)
 }
 
-func ethData(bz []byte) string {
-	return "0x" + hex.EncodeToString(bz)
-}
-
-func ethFixedData(bz []byte, size int) string {
-	data := make([]byte, size)
-	if len(bz) > size {
-		bz = bz[len(bz)-size:]
-	}
-	copy(data[size-len(bz):], bz)
-	return ethData(data)
-}
-
 func ethBlockGasUsed(results *coretypes.ResultBlockResults) (uint64, error) {
 	if results == nil {
 		return 0, fmt.Errorf("missing block results")
 	}
+	return ethSumGasUsed(results.TxsResults)
+}
+
+func ethSumGasUsed(results []*abci.ResponseDeliverTx) (uint64, error) {
 	var total uint64
-	for i, result := range results.TxsResults {
+	for i, result := range results {
 		if result == nil || result.GasUsed < 0 {
 			return 0, fmt.Errorf("invalid gas used for transaction %d", i)
 		}
@@ -173,16 +175,12 @@ func ethBlockGasUsed(results *coretypes.ResultBlockResults) (uint64, error) {
 	return total, nil
 }
 
-func formatEthBlock(block *coretypes.ResultBlock, results *coretypes.ResultBlockResults, gasLimit uint64, chainID string, txDetails bool) (*ethBlock, error) {
+func formatEthBlock(block *coretypes.ResultBlock, results *coretypes.ResultBlockResults, gasLimit uint64, chainID *big.Int, txDetails bool) (*ethBlock, error) {
 	if block == nil || block.Block == nil {
 		return nil, fmt.Errorf("missing block")
 	}
 	b := block.Block
-	number, err := ethQuantityInt64(b.Height)
-	if err != nil {
-		return nil, err
-	}
-	timestamp, err := ethQuantityInt64(b.Time.Unix())
+	header, err := readEthBlockHeader(block)
 	if err != nil {
 		return nil, err
 	}
@@ -207,137 +205,45 @@ func formatEthBlock(block *coretypes.ResultBlock, results *coretypes.ResultBlock
 		return nil, err
 	}
 	result := &ethBlock{
-		Number: number, Hash: ethFixedData(block.BlockID.Hash, 32),
-		ParentHash: ethFixedData(b.LastBlockID.Hash, 32),
-		Nonce:      "0x0000000000000000", Sha3Uncles: ethEmptyUncleHash,
-		LogsBloom: ethData(bloom[:]), TransactionsRoot: ethFixedData(b.DataHash, 32),
+		Number: header.number, Hash: header.hash,
+		ParentHash: common.BytesToHash(b.LastBlockID.Hash),
+		Sha3Uncles: ethtypes.EmptyUncleHash,
+		LogsBloom:  bloom, TransactionsRoot: common.BytesToHash(b.DataHash),
 		// AppHash is left-padded with zeros, or truncated to its rightmost 32 bytes.
-		StateRoot: ethFixedData(b.AppHash, 32),
+		StateRoot: common.BytesToHash(b.AppHash),
 		// LastResultsHash commits to the previous height's ABCI results, not an Ethereum receipts trie.
 		// An absent hash is represented by 32 zero bytes.
-		ReceiptsRoot: ethFixedData(b.LastResultsHash, 32),
-		Miner:        ethFixedData(b.ProposerAddress, 20), Difficulty: "0x0", TotalDifficulty: "0x0", ExtraData: "0x",
+		ReceiptsRoot: common.BytesToHash(b.LastResultsHash),
+		Miner:        common.BytesToAddress(b.ProposerAddress), Difficulty: new(hexutil.Big), TotalDifficulty: new(hexutil.Big),
 		// Size is the Tendermint protobuf block size, not Ethereum RLP size.
-		Size:     ethQuantityUint64(uint64(pb.Size())),
-		GasLimit: ethQuantityUint64(gasLimit), GasUsed: ethQuantityUint64(gasUsed), Timestamp: timestamp,
-		Uncles: []string{}, MixHash: ethFixedData(nil, 32),
+		Size:     hexutil.Uint64(pb.Size()),
+		GasLimit: hexutil.Uint64(gasLimit), GasUsed: hexutil.Uint64(gasUsed), Timestamp: header.timestamp,
+		Uncles: []common.Hash{},
 	}
 	if len(b.Txs) == 0 {
-		result.TransactionsRoot = ethtypes.EmptyTxsHash.Hex()
+		result.TransactionsRoot = ethtypes.EmptyTxsHash
 	}
 	if txDetails {
 		txs := make([]*ethTransaction, 0, len(b.Txs))
 		for i := range b.Txs {
-			tx, err := formatEthBlockTransaction(block, results.TxsResults[i], uint64(i), number, timestamp, chainID)
+			tx, err := readEthIncludedTransaction(header, results.TxsResults, b.Txs[i], uint64(i), chainID)
 			if err != nil {
 				return nil, err
 			}
-			txs = append(txs, tx)
+			txs = append(txs, tx.transaction())
 		}
 		result.Transactions = txs
 	} else {
-		hashes := make([]string, 0, len(b.Txs))
+		hashes := make([]common.Hash, 0, len(b.Txs))
 		for i, bz := range b.Txs {
 			hash, _, err := ethCanonicalTransactionHash(bz, results.TxsResults[i])
 			if err != nil {
 				return nil, err
 			}
-			hashes = append(hashes, hash.Hex())
+			hashes = append(hashes, hash)
 		}
 		result.Transactions = hashes
 	}
 	// No baseFeePerGas: BEATOZ requires the exact governance gas price for legacy transactions.
-	return result, nil
-}
-
-func formatEthBlockTransaction(block *coretypes.ResultBlock, result *abci.ResponseDeliverTx, index uint64, number, timestamp, chainID string) (*ethTransaction, error) {
-	bz := block.Block.Txs[index]
-	hash, ethereum, err := ethCanonicalTransactionHash(bz, result)
-	if err != nil {
-		return nil, err
-	}
-	tx, err := formatEthTransaction(bz, block.BlockID.Hash, block.Block.Height, index, timestamp, chainID)
-	if err != nil {
-		// Tendermint can include undecodable transactions; preserve their position and raw bytes.
-		tx = &ethTransaction{
-			Hash: ethData(bz.Hash()), BlockHash: ethFixedData(block.BlockID.Hash, 32), BlockNumber: number, BlockTimestamp: timestamp,
-			TransactionIndex: ethQuantityUint64(index), From: ethFixedData(nil, types.AddrSize),
-			To: nil, Value: "0x0", Gas: "0x0", GasPrice: "0x0", Nonce: "0x0",
-			Input: ethData(bz), Type: "0x0", ChainID: chainID, V: "0x0", R: "0x0", S: "0x0",
-		}
-	} else if ethereum {
-		v, err := hexutil.DecodeUint64(tx.V)
-		if err != nil || !ctrlertypes.IsEthSignatureV(v) {
-			return nil, fmt.Errorf("invalid Ethereum signature marker for transaction %d", index)
-		}
-		id, err := hexutil.DecodeBig(chainID)
-		if err != nil {
-			return nil, err
-		}
-		id.Lsh(id, 1).Add(id, new(big.Int).SetUint64(v))
-		tx.V, err = ethQuantityBig(id)
-		if err != nil {
-			return nil, err
-		}
-	}
-	tx.Hash = hash.Hex()
-	return tx, nil
-}
-
-// formatEthTransaction converts an included BEATOZ transaction; chainID is an Ethereum quantity.
-func formatEthTransaction(bz []byte, blockHash []byte, height int64, index uint64, timestamp, chainID string) (*ethTransaction, error) {
-	tx := &ctrlertypes.Trx{}
-	if err := tx.Decode(bz); err != nil {
-		return nil, fmt.Errorf("decode BEATOZ transaction: %w", err)
-	}
-	if len(tx.From) != types.AddrSize || (len(tx.To) != types.AddrSize && !(tx.GetType() == ctrlertypes.TRX_CONTRACT && len(tx.To) == 0)) {
-		return nil, fmt.Errorf("invalid transaction address length")
-	}
-	if len(tx.Sig) != 65 {
-		return nil, fmt.Errorf("invalid transaction signature length: got %d, want 65", len(tx.Sig))
-	}
-	nonce, err := ethQuantityInt64(tx.Nonce)
-	if err != nil {
-		return nil, err
-	}
-	gas, err := ethQuantityInt64(tx.Gas)
-	if err != nil {
-		return nil, err
-	}
-	blockNumber, err := ethQuantityInt64(height)
-	if err != nil {
-		return nil, err
-	}
-	value, err := ethQuantityBig(tx.Amount.ToBig())
-	if err != nil {
-		return nil, err
-	}
-	gasPrice, err := ethQuantityBig(tx.GasPrice.ToBig())
-	if err != nil {
-		return nil, err
-	}
-	to := ethData(tx.To)
-	result := &ethTransaction{
-		Hash: ethData(tmtypes.Tx(bz).Hash()), Nonce: nonce,
-		BlockHash: ethFixedData(blockHash, 32), BlockNumber: blockNumber, BlockTimestamp: timestamp, TransactionIndex: ethQuantityUint64(index),
-		From: ethData(tx.From), To: &to, Value: value, Gas: gas, GasPrice: gasPrice,
-		Input: "0x", Type: "0x0", ChainID: chainID,
-	}
-	if tx.GetType() == ctrlertypes.TRX_CONTRACT {
-		payload, ok := tx.Payload.(*ctrlertypes.TrxPayloadContract)
-		if !ok || payload == nil {
-			return nil, fmt.Errorf("missing contract payload")
-		}
-		result.Input = ethData(payload.Data)
-		// The BEATOZ VM treats both an absent and an all-zero recipient as contract creation.
-		if len(tx.To) == 0 || types.IsZeroAddress(tx.To) {
-			result.To = nil
-		}
-	}
-	// Sig is r[0:32] || s[32:64] || v[64]. Preserve BEATOZ's v (0/1 or 27/28),
-	// without inventing EIP-155 protection for its non-Ethereum signing preimage.
-	result.R, _ = ethQuantityBig(new(big.Int).SetBytes(tx.Sig[:32]))
-	result.S, _ = ethQuantityBig(new(big.Int).SetBytes(tx.Sig[32:64]))
-	result.V = ethQuantityUint64(uint64(tx.Sig[64]))
 	return result, nil
 }

@@ -12,25 +12,24 @@ import (
 	ethtypes "github.com/ethereum/go-ethereum/core/types"
 	ethcrypto "github.com/ethereum/go-ethereum/crypto"
 	abci "github.com/tendermint/tendermint/abci/types"
-	coretypes "github.com/tendermint/tendermint/rpc/core/types"
 	tmrpctypes "github.com/tendermint/tendermint/rpc/jsonrpc/types"
 )
 
 type ethReceipt struct {
-	TransactionHash   string          `json:"transactionHash"`
-	TransactionIndex  string          `json:"transactionIndex"`
-	BlockHash         string          `json:"blockHash"`
-	BlockNumber       string          `json:"blockNumber"`
-	From              string          `json:"from"`
-	To                *string         `json:"to"`
-	Status            string          `json:"status"`
-	GasUsed           string          `json:"gasUsed"`
-	CumulativeGasUsed string          `json:"cumulativeGasUsed"`
-	EffectiveGasPrice string          `json:"effectiveGasPrice"`
-	ContractAddress   *string         `json:"contractAddress"`
+	TransactionHash   common.Hash     `json:"transactionHash"`
+	TransactionIndex  hexutil.Uint64  `json:"transactionIndex"`
+	BlockHash         common.Hash     `json:"blockHash"`
+	BlockNumber       hexutil.Uint64  `json:"blockNumber"`
+	From              common.Address  `json:"from"`
+	To                *common.Address `json:"to"`
+	Status            hexutil.Uint64  `json:"status"`
+	GasUsed           hexutil.Uint64  `json:"gasUsed"`
+	CumulativeGasUsed hexutil.Uint64  `json:"cumulativeGasUsed"`
+	EffectiveGasPrice *hexutil.Big    `json:"effectiveGasPrice"`
+	ContractAddress   *common.Address `json:"contractAddress"`
 	Logs              []*ethtypes.Log `json:"logs"`
-	LogsBloom         string          `json:"logsBloom"`
-	Type              string          `json:"type"`
+	LogsBloom         ethtypes.Bloom  `json:"logsBloom"`
+	Type              hexutil.Uint64  `json:"type"`
 }
 
 func ethGetTransactionReceipt(ctx *tmrpctypes.Context, hash common.Hash) (*ethReceipt, error) {
@@ -38,50 +37,44 @@ func ethGetTransactionReceipt(ctx *tmrpctypes.Context, hash common.Hash) (*ethRe
 	if err != nil || included == nil {
 		return nil, err
 	}
-	index, tx := included.index, included.tx
-	result := included.results.TxsResults[index]
+	index := included.index
+	results := included.results[:index+1]
+	result := results[index]
 	gasUsed, err := ethQuantityInt64(result.GasUsed)
 	if err != nil {
 		return nil, err
 	}
-	cumulative, err := ethBlockGasUsed(&coretypes.ResultBlockResults{TxsResults: included.results.TxsResults[:index+1]})
+	cumulative, err := ethSumGasUsed(results)
 	if err != nil {
 		return nil, err
 	}
 	receipt := &ethReceipt{
-		TransactionHash: tx.Hash, TransactionIndex: tx.TransactionIndex,
-		BlockHash: tx.BlockHash, BlockNumber: tx.BlockNumber, From: tx.From, To: tx.To,
-		Status: "0x0", GasUsed: gasUsed, CumulativeGasUsed: ethQuantityUint64(cumulative),
-		EffectiveGasPrice: tx.GasPrice, Logs: make([]*ethtypes.Log, 0), Type: "0x0",
+		TransactionHash: hash, TransactionIndex: hexutil.Uint64(index),
+		BlockHash: included.block.hash, BlockNumber: included.block.number,
+		GasUsed: gasUsed, CumulativeGasUsed: hexutil.Uint64(cumulative), Logs: make([]*ethtypes.Log, 0),
 	}
 	if result.Code == 0 {
-		receipt.Status = "0x1"
-		if tx.To == nil {
-			// A fallback object for invalid bytes must not imply a deployment.
-			decoded, decodeErr := formatEthTransaction(included.block.Block.Txs[index], included.block.BlockID.Hash,
-				included.block.Block.Height, index, tx.BlockTimestamp, tx.ChainID)
-			if decodeErr == nil && decoded.To == nil {
-				nonce, err := hexutil.DecodeUint64(decoded.Nonce)
-				if err != nil {
-					return nil, err
-				}
-				address := ethData(ethcrypto.CreateAddress(common.HexToAddress(decoded.From), nonce).Bytes())
-				receipt.ContractAddress = &address
-			}
-		}
+		receipt.Status = 1
 	}
-	var bloom ethtypes.Bloom
-	blockHash := common.BytesToHash(included.block.BlockID.Hash)
-	err = ethVisitBlockLogs(ctx.Context(), included.block.Block.Height, included.results.TxsResults[:index+1], int(index), func(log *ethtypes.Log) error {
-		log.BlockHash, log.TxHash = blockHash, hash
+	if tx := included.decoded; tx != nil {
+		receipt.From, receipt.To = common.BytesToAddress(tx.From), ethTransactionRecipient(tx)
+		receipt.EffectiveGasPrice = (*hexutil.Big)(tx.GasPrice.ToBig())
+		if receipt.Status == 1 && receipt.To == nil {
+			address := ethcrypto.CreateAddress(receipt.From, uint64(tx.Nonce))
+			receipt.ContractAddress = &address
+		}
+	} else {
+		receipt.EffectiveGasPrice = new(hexutil.Big)
+	}
+	err = ethVisitBlockLogs(ctx.Context(), int64(receipt.BlockNumber), results, int(index), func(log *ethtypes.Log) error {
+		log.BlockHash, log.TxHash = receipt.BlockHash, hash
 		receipt.Logs = append(receipt.Logs, log)
-		ethAddLogToBloom(&bloom, log)
+		ethAddLogToBloom(&receipt.LogsBloom, log)
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	receipt.LogsBloom = ethData(bloom[:])
 	return receipt, nil
 }
 

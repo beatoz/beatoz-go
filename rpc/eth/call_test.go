@@ -3,7 +3,6 @@ package eth
 import (
 	"bytes"
 	"encoding/binary"
-	"encoding/json"
 	"fmt"
 	"math/big"
 	"strings"
@@ -14,6 +13,7 @@ import (
 	"github.com/beatoz/beatoz-go/types/xerrors"
 	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/stretchr/testify/require"
 	abci "github.com/tendermint/tendermint/abci/types"
 )
@@ -95,14 +95,13 @@ func TestEthServerCallBlockContext(t *testing.T) {
 		}{
 			{"", 11}, {`,null`, 11}, {`,"latest"`, 11}, {`,"pending"`, 11}, {`,"safe"`, 11}, {`,"finalized"`, 11},
 			{`,"0xb"`, 11}, {`,"earliest"`, 10}, {`,{"blockNumber":"earliest"}`, 10},
-			{fmt.Sprintf(`,{"blockHash":%q}`, ethData(fixture.blocks[10].BlockID.Hash)), 10},
+			{fmt.Sprintf(`,{"blockHash":%q}`, hexutil.Encode(fixture.blocks[10].BlockID.Hash)), 10},
 		} {
 			// The block store is ahead of the committed app state.
 			fixture.appHeight = 11
-			block := ethServerRequest(t, handler, "eth_getBlockByNumber", fmt.Sprintf(`[%q]`, ethQuantityUint64(uint64(tt.height))))
+			block := ethServerRequest(t, handler, "eth_getBlockByNumber", fmt.Sprintf(`[%q]`, hexutil.EncodeUint64(uint64(tt.height))))
 			require.Nil(t, block.Error)
-			var header ethBlock
-			require.NoError(t, json.Unmarshal(block.Result, &header))
+			header := ethTestBlockFields(t, block.Result)
 			fixture.queries = nil
 			fixture.blockReads = nil
 			response := ethServerRequest(t, handler, method, `[{"from":"0x`+strings.Repeat("ff", 20)+`","input":"0xaabb"}`+tt.selector+`]`)
@@ -114,18 +113,26 @@ func TestEthServerCallBlockContext(t *testing.T) {
 			require.Equal(t, tt.height, query.Height)
 			require.False(t, query.Prove)
 			require.Len(t, query.Data, 110)
-			require.Equal(t, header.Timestamp, ethQuantityUint64(binary.BigEndian.Uint64(query.Data[80:88])))
-			require.Equal(t, header.Miner, ethData(query.Data[88:108]))
+			wantTime := uint64(1_700_000_000 + tt.height)
+			wantMiner := bytes.Repeat([]byte{byte(tt.height)}, 20)
+			require.Equal(t, fmt.Sprintf(`"0x%x"`, wantTime), string(header["timestamp"]))
+			require.Equal(t, fmt.Sprintf(`"0x%x"`, wantMiner), string(header["miner"]))
+			require.Equal(t, wantTime, binary.BigEndian.Uint64(query.Data[80:88]))
+			require.Equal(t, wantMiner, query.Data[88:108])
 			require.Equal(t, []byte{0xaa, 0xbb}, query.Data[108:])
 		}
 	}
 	// Match the block formatter's padding and truncation as well as normal addresses.
-	for _, proposer := range [][]byte{nil, {0xab, 0xcd}, bytes.Repeat([]byte{0xef}, 22)} {
-		fixture.blocks[11].Block.ProposerAddress = proposer
+	for _, tt := range []struct{ proposer, want []byte }{
+		{nil, make([]byte, 20)},
+		{[]byte{0xab, 0xcd}, append(make([]byte, 18), 0xab, 0xcd)},
+		{bytes.Repeat([]byte{0xef}, 22), bytes.Repeat([]byte{0xef}, 20)},
+	} {
+		fixture.blocks[11].Block.ProposerAddress = tt.proposer
 		response := ethServerRequest(t, handler, "eth_call", `[{"input":"0x00"},"latest"]`)
 		require.Nil(t, response.Error)
 		query := fixture.queries[len(fixture.queries)-1]
-		require.Equal(t, ethFixedData(proposer, 20), ethData(query.Data[88:108]))
+		require.Equal(t, tt.want, query.Data[88:108])
 	}
 }
 
@@ -286,7 +293,7 @@ func TestEthServerCallExecutionErrors(t *testing.T) {
 			require.Equal(t, tt.message, response.Error.Message)
 			require.Empty(t, response.Result)
 			if tt.code == 3 {
-				require.JSONEq(t, fmt.Sprintf("%q", ethData(tt.data)), string(response.Error.Data))
+				require.JSONEq(t, fmt.Sprintf("%q", hexutil.Encode(tt.data)), string(response.Error.Data))
 			} else {
 				require.Empty(t, response.Error.Data)
 			}

@@ -16,6 +16,7 @@ import (
 	"github.com/beatoz/beatoz-go/ctrlers/vm/evm"
 	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/core/vm"
 	"github.com/stretchr/testify/require"
 	abci "github.com/tendermint/tendermint/abci/types"
@@ -113,14 +114,14 @@ func TestEthCallOutputLimits(t *testing.T) {
 			var resp ethServerTestResponse
 			require.NoError(t, json.Unmarshal(body, &resp))
 			ethRequireRawError(t, resp, 3, tt.message)
-			require.Equal(t, `"`+ethData(output.data)+`"`, string(resp.Error.Data))
+			require.Equal(t, `"`+hexutil.Encode(output.data)+`"`, string(resp.Error.Data))
 		}
 	}
 
 	output.data = bytes.Repeat([]byte{0xab}, revertLimit)
 	resp := ethServerRequest(t, handler, "eth_call", params)
 	ethRequireRawError(t, resp, 3, "execution reverted")
-	require.Equal(t, `"`+ethData(output.data)+`"`, string(resp.Error.Data))
+	require.Equal(t, `"`+hexutil.Encode(output.data)+`"`, string(resp.Error.Data))
 
 	output.data = append(output.data, 0xcd)
 	for _, method := range []string{"eth_call", "eth_estimateGas"} {
@@ -165,7 +166,7 @@ func TestEthCallOutputLimits(t *testing.T) {
 			if len(tt.data) > revertLimit {
 				require.Nil(t, item.Error.Data)
 			} else {
-				require.Equal(t, `"`+ethData(tt.data)+`"`, string(item.Error.Data))
+				require.Equal(t, `"`+hexutil.Encode(tt.data)+`"`, string(item.Error.Data))
 			}
 		}
 	}
@@ -196,7 +197,7 @@ func TestEthCallOutputLimits(t *testing.T) {
 	output.data = bytes.Repeat([]byte{0xab}, 1<<20)
 	resp = ethServerRequest(t, handler, "eth_call", params)
 	require.Nil(t, resp.Error)
-	require.Equal(t, `"`+ethData(output.data)+`"`, string(resp.Result))
+	require.Equal(t, `"`+hexutil.Encode(output.data)+`"`, string(resp.Result))
 
 	output.data = append(output.data, 0xcd)
 	resp = ethServerRequest(t, handler, "eth_estimateGas", params)

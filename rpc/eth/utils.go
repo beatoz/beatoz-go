@@ -5,42 +5,30 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/big"
-	"strconv"
 
+	"github.com/ethereum/go-ethereum/common/hexutil"
 	coretypes "github.com/tendermint/tendermint/rpc/core/types"
 )
 
-func ethQuantityUint64(n uint64) string {
-	return "0x" + strconv.FormatUint(n, 16)
-}
-
-func ethQuantityInt64(n int64) (string, error) {
+func ethQuantityInt64(n int64) (hexutil.Uint64, error) {
 	if n < 0 {
-		return "", fmt.Errorf("negative Ethereum quantity: %d", n)
+		return 0, fmt.Errorf("negative Ethereum quantity: %d", n)
 	}
-	return ethQuantityUint64(uint64(n)), nil
+	return hexutil.Uint64(n), nil
 }
 
-func ethQuantityBig(n *big.Int) (string, error) {
+func ethQuantityBig(n *big.Int) (*hexutil.Big, error) {
 	if n == nil || n.Sign() < 0 {
-		return "", fmt.Errorf("Ethereum quantity must be a non-negative integer")
+		return nil, fmt.Errorf("Ethereum quantity must be a non-negative integer")
 	}
-	return "0x" + n.Text(16), nil
+	return (*hexutil.Big)(n), nil
 }
 
-func formatEthBlockNumber(value []byte) (string, error) {
-	height, err := decodeEthBlockHeight(value)
-	if err != nil {
-		return "", err
-	}
-	return ethQuantityUint64(height), nil
-}
-
-func decodeEthBlockHeight(value []byte) (uint64, error) {
+func decodeEthBlockHeight(value []byte) (hexutil.Uint64, error) {
 	if len(value) != 8 {
 		return 0, fmt.Errorf("invalid block_height length: got %d, want 8", len(value))
 	}
-	return binary.BigEndian.Uint64(value), nil
+	return hexutil.Uint64(binary.BigEndian.Uint64(value)), nil
 }
 
 func formatNetVersion(chainID []byte) string {
@@ -60,9 +48,9 @@ func formatEthSyncing(info coretypes.SyncInfo) (json.RawMessage, error) {
 		return nil, err
 	}
 	return json.Marshal(&struct {
-		StartingBlock string `json:"startingBlock"`
-		CurrentBlock  string `json:"currentBlock"`
-		HighestBlock  string `json:"highestBlock"`
+		StartingBlock hexutil.Uint64 `json:"startingBlock"`
+		CurrentBlock  hexutil.Uint64 `json:"currentBlock"`
+		HighestBlock  hexutil.Uint64 `json:"highestBlock"`
 	}{
 		StartingBlock: startingBlock,
 		CurrentBlock:  currentBlock,

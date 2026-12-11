@@ -112,7 +112,7 @@ func ethQueryVM(ctx *tmrpctypes.Context, path string, req *ctrlertypes.EthCallRe
 		if reason, err := abi.UnpackRevert(result.ReturnData); err == nil && len(reason) <= maxEthRevertReason {
 			message += ": " + reason
 		}
-		return nil, &ethRPCError{code: 3, message: message, data: ethData(result.ReturnData)}
+		return nil, &ethRPCError{code: 3, message: message, data: hexutil.Bytes(result.ReturnData)}
 	}
 	if result.Err != "" {
 		return nil, errors.New(result.Err)
@@ -120,16 +120,16 @@ func ethQueryVM(ctx *tmrpctypes.Context, path string, req *ctrlertypes.EthCallRe
 	return &result, nil
 }
 
-func ethCall(ctx *tmrpctypes.Context, args ethCallArgs, blockTag *ethBlockNumberOrHashParam) (string, error) {
+func ethCall(ctx *tmrpctypes.Context, args ethCallArgs, blockTag *ethBlockNumberOrHashParam) (hexutil.Bytes, error) {
 	req, height, err := args.requestAt(ctx, blockTag)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	result, err := ethQueryVM(ctx, "eth_call", req, height)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	return ethData(result.ReturnData), nil
+	return hexutil.Bytes(result.ReturnData), nil
 }
 
 func ethCheckTransferBalance(ctx *tmrpctypes.Context, req *ctrlertypes.EthCallRequest, height int64, receiver *ethAccount) error {
@@ -158,57 +158,57 @@ func ethCheckTransferBalance(ctx *tmrpctypes.Context, req *ctrlertypes.EthCallRe
 // For EVM execution, ethEstimateGas uses the eth_estimateGas ABCI query's peak gas
 // (used + refunded) with the 63/64 rule, then binary search within 32 total executions
 // and one shared query timeout. Only legacy vm_estimate_gas returns single-run usage.
-func ethEstimateGas(ctx *tmrpctypes.Context, args ethCallArgs, blockTag *ethBlockNumberOrHashParam) (string, error) {
+func ethEstimateGas(ctx *tmrpctypes.Context, args ethCallArgs, blockTag *ethBlockNumberOrHashParam) (hexutil.Uint64, error) {
 	req, height, err := args.requestAt(ctx, blockTag)
 	if err != nil {
-		return "", err
+		return 0, err
 	}
 	var receiver *ethAccount
 	var accountErr error
 	if args.To != nil {
 		receiver, accountErr = ethQueryAccountAt(ctx, req.To, height)
 		if accountErr == nil && len(receiver.Code) == 0 && len(req.Data) != 0 {
-			return "", xerrors.ErrInvalidAccountType
+			return 0, xerrors.ErrInvalidAccountType
 		}
 	}
 	// Preserve the governance error when both historical reads fail.
 	params, err := ethGovGasFieldsAt(ctx, height)
 	if err != nil {
-		return "", err
+		return 0, err
 	}
 	nativeTransfer := receiver != nil && len(receiver.Code) == 0
 	if nativeTransfer || accountErr != nil {
 		// EVM estimates validate the block limit in the ABCI query.
 		if _, err := params.priceAndLimit(); err != nil {
-			return "", err
+			return 0, err
 		}
 	}
 	if accountErr != nil {
-		return "", accountErr
+		return 0, accountErr
 	}
 	minGas, err := params.minimumGas()
 	if err != nil {
-		return "", err
+		return 0, err
 	}
 	if nativeTransfer {
 		if err := ethCheckTransferBalance(ctx, req, height, receiver); err != nil {
-			return "", err
+			return 0, err
 		}
 	}
 	if req.Gas != 0 && req.Gas < uint64(minGas) {
-		return "", fmt.Errorf("gas required exceeds allowance (%d)", req.Gas)
+		return 0, fmt.Errorf("gas required exceeds allowance (%d)", req.Gas)
 	}
 	if nativeTransfer {
-		return ethQuantityUint64(uint64(minGas)), nil
+		return hexutil.Uint64(minGas), nil
 	}
 	result, err := ethQueryVM(ctx, "eth_estimateGas", req, height)
 	if err != nil {
-		return "", err
+		return 0, err
 	}
 	if result.UsedGas < 0 {
-		return "", fmt.Errorf("invalid negative gas used: %d", result.UsedGas)
+		return 0, fmt.Errorf("invalid negative gas used: %d", result.UsedGas)
 	}
-	return ethQuantityUint64(uint64(max(result.UsedGas, minGas))), nil
+	return hexutil.Uint64(max(result.UsedGas, minGas)), nil
 }
 
 func validateEthRecipient(to *common.Address, input []byte) error {

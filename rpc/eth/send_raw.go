@@ -28,13 +28,12 @@ func ethSendRawTransaction(ctx *tmrpctypes.Context, data []byte) (common.Hash, e
 	if !decoded.Protected() {
 		return common.Hash{}, errors.New("only replay-protected (EIP-155) transactions allowed over RPC")
 	}
-	chainIDHex, err := ethChainID(ctx)
+	chainID, err := ethChainID(ctx)
 	if err != nil {
 		return common.Hash{}, err
 	}
-	chainID, err := hexutil.DecodeBig(chainIDHex)
-	if err != nil {
-		return common.Hash{}, err
+	if chainID.BitLen() > 256 {
+		return common.Hash{}, hexutil.ErrBig256Range
 	}
 	haveChainID := decoded.ChainId()
 	if haveChainID.BitLen() > 256 {

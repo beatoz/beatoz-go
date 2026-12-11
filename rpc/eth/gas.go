@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ethereum/go-ethereum/common/hexutil"
 	gethmath "github.com/ethereum/go-ethereum/common/math"
 	tmrpccore "github.com/tendermint/tendermint/rpc/core"
 	coretypes "github.com/tendermint/tendermint/rpc/core/types"
@@ -85,16 +86,16 @@ func (params *ethGovGasFields) priceAndLimit() (*ethGasParams, error) {
 	return &ethGasParams{blockGasLimit: limit, gasPrice: price}, nil
 }
 
-func ethGasPrice(ctx *tmrpctypes.Context) (string, error) {
+func ethGasPrice(ctx *tmrpctypes.Context) (*hexutil.Big, error) {
 	params, err := ethGovParams(ctx, 0)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	return ethQuantityBig(params.gasPrice)
+	return (*hexutil.Big)(params.gasPrice), nil
 }
 
-func ethMaxPriorityFeePerGas(ctx *tmrpctypes.Context) (string, error) {
-	return "0x0", nil
+func ethMaxPriorityFeePerGas(ctx *tmrpctypes.Context) (hexutil.Uint64, error) {
+	return 0, nil
 }
 
 func ethFeeHistory(ctx *tmrpctypes.Context, blockCount gethmath.HexOrDecimal64, newestBlock ethBlockNumberParam, percentiles []float64) (*ethFeeHistoryResult, error) {
@@ -184,13 +185,11 @@ func formatEthFeeHistory(oldest int64, blocks []ethFeeHistoryBlock, percentiles 
 		return nil, err
 	}
 	result := &ethFeeHistoryResult{
-		OldestBlock: oldestBlock, BaseFeePerGas: make([]string, len(blocks)+1), GasUsedRatio: make([]float64, len(blocks)),
+		OldestBlock: oldestBlock, BaseFeePerGas: make([]hexutil.Uint64, len(blocks)+1), GasUsedRatio: make([]float64, len(blocks)),
 	}
-	for i := range result.BaseFeePerGas {
-		result.BaseFeePerGas[i] = "0x0"
-	}
+
 	if len(percentiles) > 0 {
-		result.Reward = make([][]string, len(blocks))
+		result.Reward = make([][]hexutil.Uint64, len(blocks))
 	}
 	for i, block := range blocks {
 		if block.gasLimit == 0 {
@@ -198,11 +197,7 @@ func formatEthFeeHistory(oldest int64, blocks []ethFeeHistoryBlock, percentiles 
 		}
 		result.GasUsedRatio[i] = float64(block.gasUsed) / float64(block.gasLimit)
 		if result.Reward != nil {
-			row := make([]string, len(percentiles))
-			for j := range row {
-				row[j] = "0x0"
-			}
-			result.Reward[i] = row
+			result.Reward[i] = make([]hexutil.Uint64, len(percentiles))
 		}
 	}
 	return result, nil

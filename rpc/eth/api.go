@@ -22,11 +22,12 @@ func ethTMContext() *tmrpctypes.Context {
 	return &tmrpctypes.Context{}
 }
 
-func (*ethAPI) ChainId() (string, error) {
-	return ethChainID(ethTMContext())
+func (*ethAPI) ChainId() (*hexutil.Big, error) {
+	id, err := ethChainID(ethTMContext())
+	return (*hexutil.Big)(id), err
 }
 
-func (*ethAPI) BlockNumber() (string, error) {
+func (*ethAPI) BlockNumber() (hexutil.Uint64, error) {
 	return ethBlockNumber(ethTMContext())
 }
 
@@ -38,27 +39,27 @@ func (*ethAPI) Accounts() []common.Address {
 	return []common.Address{}
 }
 
-func (*ethAPI) GetBalance(address common.Address, blockTag *ethBlockNumberOrHashParam) (string, error) {
+func (*ethAPI) GetBalance(address common.Address, blockTag *ethBlockNumberOrHashParam) (*hexutil.Big, error) {
 	return ethGetBalance(ethTMContext(), address, blockTag)
 }
 
-func (*ethAPI) GetTransactionCount(address common.Address, blockTag *ethBlockNumberOrHashParam) (string, error) {
+func (*ethAPI) GetTransactionCount(address common.Address, blockTag *ethBlockNumberOrHashParam) (hexutil.Uint64, error) {
 	return ethGetTransactionCount(ethTMContext(), address, blockTag)
 }
 
-func (*ethAPI) GetCode(address common.Address, blockTag *ethBlockNumberOrHashParam) (string, error) {
+func (*ethAPI) GetCode(address common.Address, blockTag *ethBlockNumberOrHashParam) (hexutil.Bytes, error) {
 	return ethGetCode(ethTMContext(), address, blockTag)
 }
 
-func (*ethAPI) GetStorageAt(address common.Address, slot string, blockTag *ethBlockNumberOrHashParam) (string, error) {
+func (*ethAPI) GetStorageAt(address common.Address, slot string, blockTag *ethBlockNumberOrHashParam) (common.Hash, error) {
 	return ethGetStorageAt(ethTMContext(), address, slot, blockTag)
 }
 
-func (*ethAPI) Call(args ethCallArgs, blockTag *ethBlockNumberOrHashParam) (string, error) {
+func (*ethAPI) Call(args ethCallArgs, blockTag *ethBlockNumberOrHashParam) (hexutil.Bytes, error) {
 	return ethCall(ethTMContext(), args, blockTag)
 }
 
-func (*ethAPI) EstimateGas(args ethCallArgs, blockTag *ethBlockNumberOrHashParam) (string, error) {
+func (*ethAPI) EstimateGas(args ethCallArgs, blockTag *ethBlockNumberOrHashParam) (hexutil.Uint64, error) {
 	return ethEstimateGas(ethTMContext(), args, blockTag)
 }
 
@@ -88,7 +89,7 @@ func (*ethAPI) GetBlockByHash(blockHash common.Hash, txDetails *bool) (json.RawM
 	return ethGetBlockByHash(ethTMContext(), blockHash, txDetails != nil && *txDetails)
 }
 
-func (*ethAPI) GetBlockTransactionCountByNumber(blockNumber ethBlockNumberParam) (*string, error) {
+func (*ethAPI) GetBlockTransactionCountByNumber(blockNumber ethBlockNumberParam) (*hexutil.Uint64, error) {
 	block, err := ethBlockByNumber(ethTMContext(), blockNumber)
 	if err != nil {
 		return nil, err
@@ -96,7 +97,7 @@ func (*ethAPI) GetBlockTransactionCountByNumber(blockNumber ethBlockNumberParam)
 	return ethBlockTransactionCount(block), nil
 }
 
-func (*ethAPI) GetBlockTransactionCountByHash(blockHash common.Hash) (*string, error) {
+func (*ethAPI) GetBlockTransactionCountByHash(blockHash common.Hash) (*hexutil.Uint64, error) {
 	block, err := ethBlockByHash(ethTMContext(), blockHash)
 	if err != nil {
 		return nil, err
@@ -122,11 +123,11 @@ func (*ethAPI) GetTransactionByBlockHashAndIndex(blockHash common.Hash, index he
 	return ethBlockTransactionByIndex(ctx, block, uint64(index))
 }
 
-func (*ethAPI) GasPrice() (string, error) {
+func (*ethAPI) GasPrice() (*hexutil.Big, error) {
 	return ethGasPrice(ethTMContext())
 }
 
-func (*ethAPI) MaxPriorityFeePerGas() (string, error) {
+func (*ethAPI) MaxPriorityFeePerGas() (hexutil.Uint64, error) {
 	return ethMaxPriorityFeePerGas(ethTMContext())
 }
 
@@ -151,7 +152,7 @@ func (*netAPI) Listening() (bool, error) {
 	return ethNetListening(ethTMContext())
 }
 
-func (*netAPI) PeerCount() (string, error) {
+func (*netAPI) PeerCount() (hexutil.Uint64, error) {
 	return ethNetPeerCount(ethTMContext())
 }
 

@@ -148,7 +148,7 @@ func TestEthGetLogsMatchesReceipts(t *testing.T) {
 		{"address and topics", map[string]any{"address": b, "topics": []any{[]common.Hash{x, z}, y}}, []int{2}},
 		{"absent topic position", map[string]any{"topics": []any{nil, nil, nil}}, nil},
 		{"wrong topic order", map[string]any{"topics": []any{y, z}}, nil},
-		{"block hash", map[string]any{"blockHash": ethData(f.blocks[10].BlockID.Hash), "topics": []any{x}}, []int{0}},
+		{"block hash", map[string]any{"blockHash": hexutil.Encode(f.blocks[10].BlockID.Hash), "topics": []any{x}}, []int{0}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			want := make([]json.RawMessage, 0, len(tc.want))
@@ -185,7 +185,7 @@ func TestEthGetLogsRanges(t *testing.T) {
 		{`{"toBlock":"0x9"}`, nil, "log query precedes earliest retained block 10"},
 		{`{"fromBlock":"0x0","toBlock":"0xc"}`, nil, "log query precedes earliest retained block 10"},
 		{`{"fromBlock":"0x0"}`, nil, "log query precedes earliest retained block 10"},
-		{fmt.Sprintf(`{"blockHash":%q}`, ethData(f.blocks[12].BlockID.Hash)), nil, "unknown block"},
+		{fmt.Sprintf(`{"blockHash":%q}`, hexutil.Encode(f.blocks[12].BlockID.Hash)), nil, "unknown block"},
 		{fmt.Sprintf(`{"blockHash":%q}`, (common.Hash{}).Hex()), nil, "unknown block"},
 	} {
 		t.Run(tc.filter, func(t *testing.T) {
@@ -221,14 +221,14 @@ func TestEthGetLogsInitialHeight(t *testing.T) {
 				first: {{Events: []abci.Event{ethReceiptLogEvent(&ethtypes.Log{})}}},
 			}
 			query := func(from int64) []json.RawMessage {
-				return ethRequestLogs(t, handler, map[string]any{"fromBlock": ethQuantityUint64(uint64(from)), "toBlock": "0xc"})
+				return ethRequestLogs(t, handler, map[string]any{"fromBlock": hexutil.EncodeUint64(uint64(from)), "toBlock": "0xc"})
 			}
 			want := query(first)
 			require.Len(t, want, 1)
 			require.Equal(t, want, query(0))
 			if first > 1 {
 				require.Equal(t, want, query(first-1))
-				end := ethQuantityUint64(uint64(first + ethMaxLogBlocks - 1))
+				end := hexutil.EncodeUint64(uint64(first + ethMaxLogBlocks - 1))
 				require.Equal(t, want, ethRequestLogs(t, handler, map[string]any{"fromBlock": "0x0", "toBlock": end}))
 			}
 		})

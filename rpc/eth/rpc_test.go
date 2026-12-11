@@ -11,6 +11,7 @@ import (
 
 	ctrlertypes "github.com/beatoz/beatoz-go/ctrlers/types"
 	"github.com/beatoz/beatoz-go/libs/jsonx"
+	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/stretchr/testify/require"
 	abci "github.com/tendermint/tendermint/abci/types"
 	"github.com/tendermint/tendermint/consensus"
@@ -349,8 +350,9 @@ func TestEthChainInfoCacheRetries(t *testing.T) {
 func TestEthChainInfoCacheConcurrent(t *testing.T) {
 	_, fixture := ethTestRPCHandler(t)
 	type result struct {
-		value, want string
-		err         error
+		value any
+		want  string
+		err   error
 	}
 	results := make(chan result, 16)
 	start := make(chan struct{})
@@ -359,7 +361,7 @@ func TestEthChainInfoCacheConcurrent(t *testing.T) {
 			<-start
 			var r result
 			if i%2 == 0 {
-				r.value, r.err = ethChainID(ethTMContext())
+				r.value, r.err = new(ethAPI).ChainId()
 				r.want = "0xbea701"
 			} else {
 				r.value, r.err = ethNetVersion(ethTMContext())
@@ -372,7 +374,7 @@ func TestEthChainInfoCacheConcurrent(t *testing.T) {
 	for i := 0; i < cap(results); i++ {
 		r := <-results
 		require.NoError(t, r.err)
-		require.Equal(t, r.want, r.value)
+		requireEthJSON(t, r.want, r.value)
 	}
 	require.Equal(t, []abci.RequestQuery{{Path: "chain_id"}}, fixture.queries)
 }
@@ -387,7 +389,7 @@ func TestEthBlockChainIDErrors(t *testing.T) {
 				fixture.queryCode, fixture.chainIDValue = 0, nil
 				want = "chain_id returned empty value"
 			}
-			hash := ethData(fixture.blocks[12].BlockID.Hash)
+			hash := hexutil.Encode(fixture.blocks[12].BlockID.Hash)
 			for _, request := range []struct{ method, params string }{
 				{"eth_getBlockByNumber", `["latest",true]`},
 				{"eth_getBlockByHash", fmt.Sprintf(`[%q,true]`, hash)},
@@ -420,7 +422,7 @@ func TestEthBlockRoutes(t *testing.T) {
 			require.Empty(t, response.Error)
 			var block map[string]json.RawMessage
 			require.NoError(t, json.Unmarshal(response.Result, &block))
-			require.JSONEq(t, `"`+ethQuantityUint64(uint64(tt.height))+`"`, string(block["number"]))
+			require.JSONEq(t, `"`+hexutil.EncodeUint64(uint64(tt.height))+`"`, string(block["number"]))
 			require.NotContains(t, block, "baseFeePerGas")
 			require.Equal(t, "block_height", f.queries[0].Path)
 			require.Equal(t, "gov_params", f.queries[1].Path)
@@ -544,20 +546,19 @@ func TestEthLatestUsesAppHeight(t *testing.T) {
 			f.resultReads = nil
 			response := ethServerRequest(t, handler, "eth_getBlockByNumber", fmt.Sprintf(`[%q,%t]`, tag, details))
 			require.Nil(t, response.Error)
-			var block ethBlock
-			require.NoError(t, json.Unmarshal(response.Result, &block))
-			want := int64(11)
+			block := ethTestBlockFields(t, response.Result)
+			want, wantNumber := int64(11), `"0xb"`
 			if tag == "earliest" {
-				want = 10
+				want, wantNumber = 10, `"0xa"`
 			}
-			require.Equal(t, ethQuantityUint64(uint64(want)), block.Number)
+			require.Equal(t, wantNumber, string(block["number"]))
 			require.Equal(t, []int64{want}, f.resultReads)
 		}
 	}
 	for _, request := range []struct{ method, params string }{
 		{"eth_getBlockByNumber", `["0xc",true]`},
 		{"eth_getBlockByNumber", `["0x0",true]`},
-		{"eth_getBlockByHash", `["` + ethData(f.blocks[12].BlockID.Hash) + `",true]`},
+		{"eth_getBlockByHash", `["` + hexutil.Encode(f.blocks[12].BlockID.Hash) + `",true]`},
 	} {
 		f.queries, f.resultReads = nil, nil
 		response := ethServerRequest(t, handler, request.method, request.params)
@@ -583,7 +584,7 @@ func TestEthLatestUsesAppHeight(t *testing.T) {
 	}
 	for _, newest := range []int64{12, 13} {
 		f.queries, f.resultReads = nil, nil
-		response := ethServerRequest(t, handler, "eth_feeHistory", fmt.Sprintf(`[2,%q]`, ethQuantityUint64(uint64(newest))))
+		response := ethServerRequest(t, handler, "eth_feeHistory", fmt.Sprintf(`[2,%q]`, hexutil.EncodeUint64(uint64(newest))))
 		require.NotNil(t, response.Error)
 		require.Equal(t, -32000, response.Error.Code)
 		require.Equal(t, fmt.Sprintf("request beyond head block: requested %d, head 11", newest), response.Error.Message)

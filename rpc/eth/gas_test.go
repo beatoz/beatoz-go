@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/stretchr/testify/require"
 	coretypes "github.com/tendermint/tendermint/rpc/core/types"
 )
@@ -68,8 +69,8 @@ func TestFormatEthFeeHistory(t *testing.T) {
 	for _, percentiles := range [][]float64{nil, {}, {25, 75}, {0, 50.5, 100}} {
 		result, err := formatEthFeeHistory(16, blocks, percentiles)
 		require.NoError(t, err)
-		require.Equal(t, "0x10", result.OldestBlock)
-		require.Equal(t, []string{"0x0", "0x0", "0x0", "0x0"}, result.BaseFeePerGas)
+		requireEthJSON(t, "0x10", result.OldestBlock)
+		requireEthJSON(t, []string{"0x0", "0x0", "0x0", "0x0"}, result.BaseFeePerGas)
 		require.Equal(t, []float64{0, 0.5, 0.75}, result.GasUsedRatio)
 		encoded, err := json.Marshal(result)
 		require.NoError(t, err)
@@ -82,7 +83,7 @@ func TestFormatEthFeeHistory(t *testing.T) {
 			for _, row := range result.Reward {
 				require.Len(t, row, len(percentiles))
 				for _, reward := range row {
-					require.Equal(t, "0x0", reward)
+					requireEthJSON(t, "0x0", reward)
 				}
 			}
 			require.Contains(t, string(encoded), `"reward"`)
@@ -203,7 +204,7 @@ func TestEthServerFeeHistoryMissingBlocks(t *testing.T) {
 	for _, newest := range []int64{0, fixture.baseHeight - 1, 13, math.MaxInt64} {
 		for _, count := range []int{0, 2, 4, 1025} {
 			fixture.queries, fixture.resultReads = nil, nil
-			response := ethServerRequest(t, handler, "eth_feeHistory", fmt.Sprintf(`[%d,%q]`, count, ethQuantityUint64(uint64(newest))))
+			response := ethServerRequest(t, handler, "eth_feeHistory", fmt.Sprintf(`[%d,%q]`, count, hexutil.EncodeUint64(uint64(newest))))
 			require.NotNil(t, response.Error)
 			require.Equal(t, -32000, response.Error.Code)
 			if newest < fixture.baseHeight {

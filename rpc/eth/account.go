@@ -8,6 +8,7 @@ import (
 	"github.com/beatoz/beatoz-go/libs/jsonx"
 	"github.com/beatoz/beatoz-go/types/bytes"
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/common/hexutil"
 	tmrpctypes "github.com/tendermint/tendermint/rpc/jsonrpc/types"
 )
 
@@ -46,50 +47,50 @@ func (account *ethAccount) balanceInt() (*big.Int, error) {
 	return balance, nil
 }
 
-func ethGetBalance(ctx *tmrpctypes.Context, address common.Address, blockTag *ethBlockNumberOrHashParam) (string, error) {
+func ethGetBalance(ctx *tmrpctypes.Context, address common.Address, blockTag *ethBlockNumberOrHashParam) (*hexutil.Big, error) {
 	account, err := ethQueryAccount(ctx, address, blockTag)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	balance, err := account.balanceInt()
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	return ethQuantityBig(balance)
 }
 
-func ethGetTransactionCount(ctx *tmrpctypes.Context, address common.Address, blockTag *ethBlockNumberOrHashParam) (string, error) {
+func ethGetTransactionCount(ctx *tmrpctypes.Context, address common.Address, blockTag *ethBlockNumberOrHashParam) (hexutil.Uint64, error) {
 	account, err := ethQueryAccount(ctx, address, blockTag)
 	if err != nil {
-		return "", err
+		return 0, err
 	}
-	return ethQuantityUint64(account.Nonce), nil
+	return hexutil.Uint64(account.Nonce), nil
 }
 
-func ethGetCode(ctx *tmrpctypes.Context, address common.Address, blockTag *ethBlockNumberOrHashParam) (string, error) {
+func ethGetCode(ctx *tmrpctypes.Context, address common.Address, blockTag *ethBlockNumberOrHashParam) (hexutil.Bytes, error) {
 	account, err := ethQueryAccount(ctx, address, blockTag)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	return ethData(account.Code), nil
+	return hexutil.Bytes(account.Code), nil
 }
 
-func ethGetStorageAt(ctx *tmrpctypes.Context, address common.Address, slot string, blockTag *ethBlockNumberOrHashParam) (string, error) {
+func ethGetStorageAt(ctx *tmrpctypes.Context, address common.Address, slot string, blockTag *ethBlockNumberOrHashParam) (common.Hash, error) {
 	key, err := parseEthStorageSlot(slot)
 	if err != nil {
-		return "", err
+		return common.Hash{}, err
 	}
 	height, err := ethQueryHeight(ctx, blockTag)
 	if err != nil {
-		return "", err
+		return common.Hash{}, err
 	}
 	req := ctrlertypes.EthStorageRequest{Address: address, Slot: common.Hash(key)}
 	value, err := ethABCIQuery(ctx, "eth_getStorageAt", req.Encode(), height)
 	if err != nil {
-		return "", err
+		return common.Hash{}, err
 	}
 	if len(value) != 0 && len(value) != 32 {
-		return "", fmt.Errorf("invalid eth_getStorageAt value length: got %d, want 32", len(value))
+		return common.Hash{}, fmt.Errorf("invalid eth_getStorageAt value length: got %d, want 32", len(value))
 	}
-	return ethFixedData(value, 32), nil
+	return common.BytesToHash(value), nil
 }

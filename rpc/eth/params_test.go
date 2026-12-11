@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	ctrlertypes "github.com/beatoz/beatoz-go/ctrlers/types"
+	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/stretchr/testify/require"
 )
 
@@ -53,7 +54,7 @@ func TestEthServerBlockNumberOrHash(t *testing.T) {
 	} {
 		t.Run(tt.method, func(t *testing.T) {
 			for _, height := range []int64{10, 11, 12} {
-				number := ethQuantityUint64(uint64(height))
+				number := hexutil.EncodeUint64(uint64(height))
 				block := ethServerRequest(t, handler, "eth_getBlockByNumber", fmt.Sprintf(`[%q]`, number))
 				require.Nil(t, block.Error)
 				var header ethBlock
@@ -96,7 +97,7 @@ func TestEthServerBlockNumberOrHash(t *testing.T) {
 					}
 				}
 			}
-			hash := ethData(fixture.blocks[12].BlockID.Hash)
+			hash := hexutil.Encode(fixture.blocks[12].BlockID.Hash)
 			for _, selector := range []string{
 				fmt.Sprintf(`{"blockNumber":"0xc","blockHash":%q}`, hash),
 				`{"blockNumber":"bad"}`, `{"blockNumber":"Earliest"}`, `{"blockNumber":"\u0065arliest"}`, `{"blockHash":"0x1"}`, `{"blockHash":12}`,

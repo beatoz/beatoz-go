@@ -366,6 +366,9 @@ func TestEthSendRawTransactionChainIDErrors(t *testing.T) {
 		{"query failure", "chain query unavailable", func(f *ethRPCFixture) { f.queryError = fmt.Errorf("chain query unavailable") }},
 		{"query rejected", "chain query rejected", func(f *ethRPCFixture) { f.queryCode = 7; f.queryLog = "chain query rejected" }},
 		{"empty chain id", "chain_id returned empty value", func(f *ethRPCFixture) { f.chainIDValue = nil }},
+		{"oversized chain id", "hex number > 256 bits", func(f *ethRPCFixture) {
+			f.chainIDValue = new(big.Int).Lsh(big.NewInt(1), 256).Bytes()
+		}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			handler, fixture := ethTestRPCHandler(t)

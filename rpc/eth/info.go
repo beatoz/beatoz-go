@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/beatoz/beatoz-go/cmd/version"
+	"github.com/ethereum/go-ethereum/common/hexutil"
 	tmrpccore "github.com/tendermint/tendermint/rpc/core"
 	tmrpctypes "github.com/tendermint/tendermint/rpc/jsonrpc/types"
 )
@@ -35,20 +36,20 @@ func ethChainIDBytes(ctx *tmrpctypes.Context) ([]byte, error) {
 	return ethChainIDCache.value, nil
 }
 
-func ethChainID(ctx *tmrpctypes.Context) (string, error) {
+func ethChainID(ctx *tmrpctypes.Context) (*big.Int, error) {
 	value, err := ethChainIDBytes(ctx)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	return ethQuantityBig(new(big.Int).SetBytes(value))
+	return new(big.Int).SetBytes(value), nil
 }
 
-func ethBlockNumber(ctx *tmrpctypes.Context) (string, error) {
+func ethBlockNumber(ctx *tmrpctypes.Context) (hexutil.Uint64, error) {
 	value, err := ethABCIQuery(ctx, "block_height", nil, 0)
 	if err != nil {
-		return "", err
+		return 0, err
 	}
-	return formatEthBlockNumber(value)
+	return decodeEthBlockHeight(value)
 }
 
 // The block store can be one height ahead while the app is still applying it.
@@ -83,12 +84,12 @@ func ethNetListening(ctx *tmrpctypes.Context) (bool, error) {
 	return info.Listening, nil
 }
 
-func ethNetPeerCount(ctx *tmrpctypes.Context) (string, error) {
+func ethNetPeerCount(ctx *tmrpctypes.Context) (hexutil.Uint64, error) {
 	info, err := tmrpccore.NetInfo(ctx)
 	if err != nil {
-		return "", err
+		return 0, err
 	}
-	return ethQuantityUint64(uint64(info.NPeers)), nil
+	return hexutil.Uint64(info.NPeers), nil
 }
 
 func ethClientVersion(ctx *tmrpctypes.Context) (string, error) {

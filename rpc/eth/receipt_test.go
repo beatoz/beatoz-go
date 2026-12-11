@@ -142,6 +142,14 @@ func ethReceiptRequest(t *testing.T, handler http.Handler, method string, hash c
 	return response.Result
 }
 
+type ethTestReceiptJSON struct {
+	TransactionHash, TransactionIndex, BlockHash, BlockNumber   string
+	From, Status, GasUsed, CumulativeGasUsed, EffectiveGasPrice string
+	To, ContractAddress                                         *string
+	Logs                                                        []*ethtypes.Log
+	LogsBloom, Type                                             string
+}
+
 func TestEthTransactionHashIndexQuery(t *testing.T) {
 	handler, _, idx := ethReceiptHandler(t)
 	hash := common.HexToHash("fedcba98765432100123456789abcdef00112233445566778899aabbccddeeff")
@@ -194,7 +202,7 @@ func TestEthReceiptAndTransactionSuccess(t *testing.T) {
 				}
 				ethReceiptSetBlock(t, f, idx, 12, tmtypes.Txs{raw}, []*abci.ResponseDeliverTx{result})
 				txJSON := ethReceiptRequest(t, handler, "eth_getTransactionByHash", signed.Hash())
-				var tx ethTransaction
+				var tx ethTestTransactionJSON
 				require.NoError(t, json.Unmarshal(txJSON, &tx))
 				require.Equal(t, signed.Hash().Hex(), tx.Hash)
 				v, _, _ := signed.RawSignatureValues()
@@ -202,11 +210,11 @@ func TestEthReceiptAndTransactionSuccess(t *testing.T) {
 				require.Equal(t, "0x0", tx.Type)
 				require.Equal(t, "0x10", tx.BlockTimestamp)
 				require.Equal(t, "0xc", tx.BlockNumber)
-				require.Equal(t, ethData(f.blocks[12].BlockID.Hash), tx.BlockHash)
+				require.Equal(t, hexutil.Encode(f.blocks[12].BlockID.Hash), tx.BlockHash)
 				require.Equal(t, "0x0", tx.TransactionIndex)
 
 				receiptJSON := ethReceiptRequest(t, handler, "eth_getTransactionReceipt", signed.Hash())
-				var receipt ethReceipt
+				var receipt ethTestReceiptJSON
 				require.NoError(t, json.Unmarshal(receiptJSON, &receipt))
 				require.Equal(t, tx.Hash, receipt.TransactionHash)
 				require.Equal(t, tx.TransactionIndex, receipt.TransactionIndex)
@@ -224,7 +232,7 @@ func TestEthReceiptAndTransactionSuccess(t *testing.T) {
 				}
 				require.Equal(t, wantStatus, receipt.Status)
 				if kind == "creation" || kind == "creation with logs" {
-					want := ethData(ethcrypto.CreateAddress(common.HexToAddress(tx.From), signed.Nonce()).Bytes())
+					want := hexutil.Encode(ethcrypto.CreateAddress(common.HexToAddress(tx.From), signed.Nonce()).Bytes())
 					require.Equal(t, &want, receipt.ContractAddress)
 				} else {
 					require.Nil(t, receipt.ContractAddress)
@@ -312,13 +320,13 @@ func TestEthReceiptLegacyAndValidationFailure(t *testing.T) {
 	for i, hash := range []common.Hash{common.BytesToHash(failedRaw.Hash()), signed.Hash(), common.BytesToHash(tmtypes.Tx(legacyRaw).Hash())} {
 		transaction := ethReceiptRequest(t, handler, "eth_getTransactionByHash", hash)
 		require.Equal(t, string(block.Transactions[i]), string(transaction))
-		var receipt ethReceipt
+		var receipt ethTestReceiptJSON
 		require.NoError(t, json.Unmarshal(ethReceiptRequest(t, handler, "eth_getTransactionReceipt", hash), &receipt))
 		require.Equal(t, hash.Hex(), receipt.TransactionHash)
-		require.Equal(t, ethQuantityUint64(uint64(i)), receipt.TransactionIndex)
+		require.Equal(t, hexutil.EncodeUint64(uint64(i)), receipt.TransactionIndex)
 		if i == 0 {
 			require.Equal(t, "0x0", receipt.Status)
-			var tx ethTransaction
+			var tx ethTestTransactionJSON
 			require.NoError(t, json.Unmarshal(transaction, &tx))
 			var original ctrlertypes.Trx
 			require.NoError(t, original.Decode(raw))
@@ -327,8 +335,8 @@ func TestEthReceiptLegacyAndValidationFailure(t *testing.T) {
 			require.Equal(t, "0x1", receipt.Status)
 		}
 		if i == 2 {
-			want, err := formatEthTransaction(legacyRaw, f.blocks[12].BlockID.Hash, 12, 2, "0x10", "0xbea701")
-			require.NoError(t, err)
+			header := ethBlockHeader{hash: common.BytesToHash(f.blocks[12].BlockID.Hash), number: 12, timestamp: 0x10}
+			want := ethTestNativeTransaction(t, legacyRaw, header, 2, big.NewInt(0xbea701))
 			encoded, err := json.Marshal(want)
 			require.NoError(t, err)
 			require.Equal(t, string(encoded), string(transaction))
@@ -336,7 +344,7 @@ func TestEthReceiptLegacyAndValidationFailure(t *testing.T) {
 	}
 	response = ethServerRequest(t, handler, "eth_getBlockByNumber", `["latest",false]`)
 	require.Nil(t, response.Error)
-	require.Contains(t, string(response.Result), fmt.Sprintf(`"transactions":[%q,%q,%q]`, ethData(failedRaw.Hash()), signed.Hash().Hex(), ethData(tmtypes.Tx(legacyRaw).Hash())))
+	require.Contains(t, string(response.Result), fmt.Sprintf(`"transactions":[%q,%q,%q]`, hexutil.Encode(failedRaw.Hash()), signed.Hash().Hex(), hexutil.Encode(tmtypes.Tx(legacyRaw).Hash())))
 }
 
 func TestEthReceiptCumulativeGasAndLogIndices(t *testing.T) {
@@ -360,7 +368,7 @@ func TestEthReceiptCumulativeGasAndLogIndices(t *testing.T) {
 	ethReceiptSetBlock(t, f, idx, 12, txs, results)
 	for i, result := range results {
 		hash := common.HexToHash(string(result.Events[0].Attributes[0].Value))
-		var receipt ethReceipt
+		var receipt ethTestReceiptJSON
 		require.NoError(t, json.Unmarshal(ethReceiptRequest(t, handler, "eth_getTransactionReceipt", hash), &receipt))
 		require.Equal(t, []string{"0x64", "0x12c"}[i], receipt.CumulativeGasUsed)
 		require.Equal(t, hexutil.EncodeUint64(uint64(result.GasUsed)), receipt.GasUsed)
@@ -469,7 +477,7 @@ func TestEthReceiptLookupFailures(t *testing.T) {
 			ethReceiptSetBlock(t, f, idx, 12, tmtypes.Txs{raw}, []*abci.ResponseDeliverTx{{GasUsed: 1}})
 			tc.modify(f, idx)
 			for _, method := range []string{"eth_getTransactionByHash", "eth_getTransactionReceipt"} {
-				response := ethServerRequest(t, handler, method, fmt.Sprintf(`[%q]`, ethData(raw.Hash())))
+				response := ethServerRequest(t, handler, method, fmt.Sprintf(`[%q]`, hexutil.Encode(raw.Hash())))
 				require.NotNil(t, response.Error)
 				require.Equal(t, -32000, response.Error.Code)
 				require.Contains(t, response.Error.Message, tc.message)
@@ -506,14 +514,14 @@ func TestEthReceiptMalformedCanonicalHash(t *testing.T) {
 			event.Attributes[0].Value = []byte(value)
 			ethReceiptSetBlock(t, f, idx, 12, tmtypes.Txs{raw}, []*abci.ResponseDeliverTx{{Events: []abci.Event{event}}})
 			requests := []struct{ method, params string }{
-				{"eth_getTransactionByHash", fmt.Sprintf(`[%q]`, ethData(raw.Hash()))},
-				{"eth_getTransactionReceipt", fmt.Sprintf(`[%q]`, ethData(raw.Hash()))},
+				{"eth_getTransactionByHash", fmt.Sprintf(`[%q]`, hexutil.Encode(raw.Hash()))},
+				{"eth_getTransactionReceipt", fmt.Sprintf(`[%q]`, hexutil.Encode(raw.Hash()))},
 				{"eth_getBlockByNumber", `["latest",true]`},
 				{"eth_getBlockByNumber", `["latest",false]`},
-				{"eth_getBlockByHash", fmt.Sprintf(`[%q,true]`, ethData(f.blocks[12].BlockID.Hash))},
-				{"eth_getBlockByHash", fmt.Sprintf(`[%q,false]`, ethData(f.blocks[12].BlockID.Hash))},
+				{"eth_getBlockByHash", fmt.Sprintf(`[%q,true]`, hexutil.Encode(f.blocks[12].BlockID.Hash))},
+				{"eth_getBlockByHash", fmt.Sprintf(`[%q,false]`, hexutil.Encode(f.blocks[12].BlockID.Hash))},
 				{"eth_getTransactionByBlockNumberAndIndex", `["latest","0x0"]`},
-				{"eth_getTransactionByBlockHashAndIndex", fmt.Sprintf(`[%q,"0x0"]`, ethData(f.blocks[12].BlockID.Hash))},
+				{"eth_getTransactionByBlockHashAndIndex", fmt.Sprintf(`[%q,"0x0"]`, hexutil.Encode(f.blocks[12].BlockID.Hash))},
 			}
 			for _, request := range requests {
 				response := ethServerRequest(t, handler, request.method, request.params)
@@ -553,7 +561,7 @@ func TestEthReceiptMalformedLogs(t *testing.T) {
 			event := ethReceiptLogEvent(&ethtypes.Log{Address: common.HexToAddress("0x1234"), Topics: []common.Hash{{}}, Data: []byte{0xab}})
 			tc.modify(&event)
 			ethReceiptSetBlock(t, f, idx, 12, tmtypes.Txs{raw}, []*abci.ResponseDeliverTx{{Events: []abci.Event{event}}})
-			response := ethServerRequest(t, handler, "eth_getTransactionReceipt", fmt.Sprintf(`[%q]`, ethData(raw.Hash())))
+			response := ethServerRequest(t, handler, "eth_getTransactionReceipt", fmt.Sprintf(`[%q]`, hexutil.Encode(raw.Hash())))
 			require.NotNil(t, response.Error)
 			require.Equal(t, -32000, response.Error.Code)
 			require.Contains(t, response.Error.Message, "invalid evm event")
@@ -568,9 +576,9 @@ func TestEthReceiptFallbackAndGasErrors(t *testing.T) {
 			handler, f, idx := ethReceiptHandler(t)
 			raw := tmtypes.Tx{0xff}
 			ethReceiptSetBlock(t, f, idx, 12, tmtypes.Txs{raw}, []*abci.ResponseDeliverTx{{Code: status, GasUsed: 123}})
-			var receipt ethReceipt
+			var receipt ethTestReceiptJSON
 			require.NoError(t, json.Unmarshal(ethReceiptRequest(t, handler, "eth_getTransactionReceipt", common.BytesToHash(raw.Hash())), &receipt))
-			require.Equal(t, ethFixedData(nil, 20), receipt.From)
+			require.Equal(t, "0x"+strings.Repeat("00", 20), receipt.From)
 			require.Nil(t, receipt.To)
 			require.Nil(t, receipt.ContractAddress)
 			require.Equal(t, "0x0", receipt.EffectiveGasPrice)
@@ -601,7 +609,7 @@ func TestEthReceiptFallbackAndGasErrors(t *testing.T) {
 			handler, f, idx := ethReceiptHandler(t)
 			txs := tmtypes.Txs{{0xff}, {0xfe}, {0xfd}}
 			ethReceiptSetBlock(t, f, idx, 12, txs, tc.results)
-			response := ethServerRequest(t, handler, "eth_getTransactionReceipt", fmt.Sprintf(`[%q]`, ethData(txs[2].Hash())))
+			response := ethServerRequest(t, handler, "eth_getTransactionReceipt", fmt.Sprintf(`[%q]`, hexutil.Encode(txs[2].Hash())))
 			require.NotNil(t, response.Error)
 			require.Equal(t, -32000, response.Error.Code)
 			require.Contains(t, response.Error.Message, tc.message)
@@ -673,9 +681,9 @@ func TestEthReceiptLegacyCreationRecipients(t *testing.T) {
 			ethReceiptSetBlock(t, f, idx, 12, tmtypes.Txs{raw}, []*abci.ResponseDeliverTx{{
 				GasUsed: 1, Events: []abci.Event{ethReceiptCreationEvent(address)},
 			}})
-			var receipt ethReceipt
+			var receipt ethTestReceiptJSON
 			require.NoError(t, json.Unmarshal(ethReceiptRequest(t, handler, "eth_getTransactionReceipt", common.BytesToHash(raw.Hash())), &receipt))
-			want := ethData(ethcrypto.CreateAddress(common.BytesToAddress(tx.From), uint64(tx.Nonce)).Bytes())
+			want := hexutil.Encode(ethcrypto.CreateAddress(common.BytesToAddress(tx.From), uint64(tx.Nonce)).Bytes())
 			require.Equal(t, &want, receipt.ContractAddress)
 			require.Nil(t, receipt.To)
 			t.Run("logs", func(t *testing.T) {
@@ -717,21 +725,21 @@ func TestEthPayerContractProjection(t *testing.T) {
 			raw := tmtypes.Tx(ethEncodeTrx(t, tx))
 			ethReceiptSetBlock(t, f, idx, 12, tmtypes.Txs{raw}, []*abci.ResponseDeliverTx{{GasUsed: 60_000}})
 			hash := common.BytesToHash(raw.Hash())
-			var projected ethTransaction
+			var projected ethTestTransactionJSON
 			require.NoError(t, json.Unmarshal(ethReceiptRequest(t, handler, "eth_getTransactionByHash", hash), &projected))
 			require.Equal(t, "0x6000", projected.Input)
-			require.Equal(t, ethData(tx.From), projected.From)
+			require.Equal(t, hexutil.Encode(tx.From), projected.From)
 			require.Equal(t, "0x186a0", projected.Gas)
-			var receipt ethReceipt
+			var receipt ethTestReceiptJSON
 			require.NoError(t, json.Unmarshal(ethReceiptRequest(t, handler, "eth_getTransactionReceipt", hash), &receipt))
 			require.Equal(t, projected.From, receipt.From)
 			require.Equal(t, projected.To, receipt.To)
 			if tc.to == nil {
 				require.Nil(t, projected.To)
-				want := ethData(ethcrypto.CreateAddress(common.BytesToAddress(tx.From), uint64(tx.Nonce)).Bytes())
+				want := hexutil.Encode(ethcrypto.CreateAddress(common.BytesToAddress(tx.From), uint64(tx.Nonce)).Bytes())
 				require.Equal(t, &want, receipt.ContractAddress)
 			} else {
-				want := ethData(tc.to)
+				want := hexutil.Encode(tc.to)
 				require.Equal(t, &want, projected.To)
 				require.Nil(t, receipt.ContractAddress)
 			}

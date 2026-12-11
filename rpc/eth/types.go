@@ -1,51 +1,57 @@
 package eth
 
+import (
+	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/common/hexutil"
+	ethtypes "github.com/ethereum/go-ethereum/core/types"
+)
+
 type ethBlock struct {
-	Number           string      `json:"number"`
-	Hash             string      `json:"hash"`
-	ParentHash       string      `json:"parentHash"`
-	Nonce            string      `json:"nonce"`
-	Sha3Uncles       string      `json:"sha3Uncles"`
-	LogsBloom        string      `json:"logsBloom"`
-	TransactionsRoot string      `json:"transactionsRoot"`
-	StateRoot        string      `json:"stateRoot"`
-	ReceiptsRoot     string      `json:"receiptsRoot"`
-	Miner            string      `json:"miner"`
-	Difficulty       string      `json:"difficulty"`
-	TotalDifficulty  string      `json:"totalDifficulty"`
-	ExtraData        string      `json:"extraData"`
-	Size             string      `json:"size"`
-	GasLimit         string      `json:"gasLimit"`
-	GasUsed          string      `json:"gasUsed"`
-	Timestamp        string      `json:"timestamp"`
-	Transactions     interface{} `json:"transactions"`
-	Uncles           []string    `json:"uncles"`
-	MixHash          string      `json:"mixHash"`
+	Number           hexutil.Uint64      `json:"number"`
+	Hash             common.Hash         `json:"hash"`
+	ParentHash       common.Hash         `json:"parentHash"`
+	Nonce            ethtypes.BlockNonce `json:"nonce"`
+	Sha3Uncles       common.Hash         `json:"sha3Uncles"`
+	LogsBloom        ethtypes.Bloom      `json:"logsBloom"`
+	TransactionsRoot common.Hash         `json:"transactionsRoot"`
+	StateRoot        common.Hash         `json:"stateRoot"`
+	ReceiptsRoot     common.Hash         `json:"receiptsRoot"`
+	Miner            common.Address      `json:"miner"`
+	Difficulty       *hexutil.Big        `json:"difficulty"`
+	TotalDifficulty  *hexutil.Big        `json:"totalDifficulty"`
+	ExtraData        hexutil.Bytes       `json:"extraData"`
+	Size             hexutil.Uint64      `json:"size"`
+	GasLimit         hexutil.Uint64      `json:"gasLimit"`
+	GasUsed          hexutil.Uint64      `json:"gasUsed"`
+	Timestamp        hexutil.Uint64      `json:"timestamp"`
+	Transactions     any                 `json:"transactions"`
+	Uncles           []common.Hash       `json:"uncles"`
+	MixHash          common.Hash         `json:"mixHash"`
 }
 
 type ethTransaction struct {
-	Hash             string  `json:"hash"`
-	Nonce            string  `json:"nonce"`
-	BlockHash        string  `json:"blockHash"`
-	BlockNumber      string  `json:"blockNumber"`
-	BlockTimestamp   string  `json:"blockTimestamp"`
-	TransactionIndex string  `json:"transactionIndex"`
-	From             string  `json:"from"`
-	To               *string `json:"to"`
-	Value            string  `json:"value"`
-	Gas              string  `json:"gas"`
-	GasPrice         string  `json:"gasPrice"`
-	Input            string  `json:"input"`
-	Type             string  `json:"type"`
-	ChainID          string  `json:"chainId"`
-	V                string  `json:"v"`
-	R                string  `json:"r"`
-	S                string  `json:"s"`
+	Hash             common.Hash     `json:"hash"`
+	Nonce            hexutil.Uint64  `json:"nonce"`
+	BlockHash        common.Hash     `json:"blockHash"`
+	BlockNumber      hexutil.Uint64  `json:"blockNumber"`
+	BlockTimestamp   hexutil.Uint64  `json:"blockTimestamp"`
+	TransactionIndex hexutil.Uint64  `json:"transactionIndex"`
+	From             common.Address  `json:"from"`
+	To               *common.Address `json:"to"`
+	Value            *hexutil.Big    `json:"value"`
+	Gas              hexutil.Uint64  `json:"gas"`
+	GasPrice         *hexutil.Big    `json:"gasPrice"`
+	Input            hexutil.Bytes   `json:"input"`
+	Type             hexutil.Uint64  `json:"type"`
+	ChainID          *hexutil.Big    `json:"chainId"`
+	V                *hexutil.Big    `json:"v"`
+	R                *hexutil.Big    `json:"r"`
+	S                *hexutil.Big    `json:"s"`
 }
 
 type ethFeeHistoryResult struct {
-	OldestBlock   string     `json:"oldestBlock"`
-	BaseFeePerGas []string   `json:"baseFeePerGas"`
-	GasUsedRatio  []float64  `json:"gasUsedRatio"`
-	Reward        [][]string `json:"reward,omitempty"`
+	OldestBlock   hexutil.Uint64     `json:"oldestBlock"`
+	BaseFeePerGas []hexutil.Uint64   `json:"baseFeePerGas"`
+	GasUsedRatio  []float64          `json:"gasUsedRatio"`
+	Reward        [][]hexutil.Uint64 `json:"reward,omitempty"`
 }

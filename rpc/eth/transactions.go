@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"encoding/hex"
 	"fmt"
+	"math/big"
 
 	ctrlertypes "github.com/beatoz/beatoz-go/ctrlers/types"
+	"github.com/beatoz/beatoz-go/types"
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/common/hexutil"
 	abci "github.com/tendermint/tendermint/abci/types"
 	tmrpccore "github.com/tendermint/tendermint/rpc/core"
 	coretypes "github.com/tendermint/tendermint/rpc/core/types"
@@ -55,10 +58,101 @@ func ethTransactionBlockResults(ctx *tmrpctypes.Context, block *coretypes.Result
 }
 
 type ethIncludedTransaction struct {
-	block   *coretypes.ResultBlock
-	results *coretypes.ResultBlockResults
-	index   uint64
-	tx      *ethTransaction
+	block    ethBlockHeader
+	results  []*abci.ResponseDeliverTx
+	index    uint64
+	chainID  *big.Int
+	hash     common.Hash
+	ethereum bool
+	raw      tmtypes.Tx
+	decoded  *ctrlertypes.Trx
+}
+
+func readEthIncludedTransaction(block ethBlockHeader, results []*abci.ResponseDeliverTx, raw tmtypes.Tx, index uint64, chainID *big.Int) (*ethIncludedTransaction, error) {
+	hash, ethereum, err := ethCanonicalTransactionHash(raw, results[index])
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case chainID == nil:
+		return nil, hexutil.ErrEmptyString
+	case chainID.Sign() < 0:
+		return nil, fmt.Errorf("negative chain ID: %s", chainID)
+	}
+	// An undecodable transaction still has a position, canonical hash and raw input.
+	decoded, _ := decodeEthTransaction(raw)
+	if decoded != nil && ethereum {
+		if !ctrlertypes.IsEthSignatureV(uint64(decoded.Sig[64])) {
+			return nil, fmt.Errorf("invalid Ethereum signature marker for transaction %d", index)
+		}
+		if chainID.BitLen() > 256 {
+			return nil, hexutil.ErrBig256Range
+		}
+	}
+	return &ethIncludedTransaction{block: block, results: results, index: index, chainID: chainID,
+		hash: hash, ethereum: ethereum, raw: raw, decoded: decoded}, nil
+}
+
+func decodeEthTransaction(raw tmtypes.Tx) (*ctrlertypes.Trx, error) {
+	tx := new(ctrlertypes.Trx)
+	if err := tx.Decode(raw); err != nil {
+		return nil, fmt.Errorf("decode BEATOZ transaction: %w", err)
+	}
+	if len(tx.From) != types.AddrSize || (len(tx.To) != types.AddrSize && !(tx.GetType() == ctrlertypes.TRX_CONTRACT && len(tx.To) == 0)) {
+		return nil, fmt.Errorf("invalid transaction address length")
+	}
+	if len(tx.Sig) != 65 {
+		return nil, fmt.Errorf("invalid transaction signature length: got %d, want 65", len(tx.Sig))
+	}
+	if _, err := ethQuantityInt64(tx.Nonce); err != nil {
+		return nil, err
+	}
+	if _, err := ethQuantityInt64(tx.Gas); err != nil {
+		return nil, err
+	}
+	if tx.GetType() == ctrlertypes.TRX_CONTRACT {
+		if payload, ok := tx.Payload.(*ctrlertypes.TrxPayloadContract); !ok || payload == nil {
+			return nil, fmt.Errorf("missing contract payload")
+		}
+	}
+	return tx, nil
+}
+
+func ethTransactionRecipient(tx *ctrlertypes.Trx) *common.Address {
+	// The VM treats both an absent and an all-zero contract recipient as creation.
+	if tx.GetType() == ctrlertypes.TRX_CONTRACT && (len(tx.To) == 0 || types.IsZeroAddress(tx.To)) {
+		return nil
+	}
+	to := common.BytesToAddress(tx.To)
+	return &to
+}
+
+func (in *ethIncludedTransaction) transaction() *ethTransaction {
+	result := &ethTransaction{
+		Hash: in.hash, BlockHash: in.block.hash, BlockNumber: in.block.number, BlockTimestamp: in.block.timestamp,
+		TransactionIndex: hexutil.Uint64(in.index), ChainID: (*hexutil.Big)(in.chainID),
+	}
+	tx := in.decoded
+	if tx == nil {
+		result.Input = hexutil.Bytes(in.raw)
+		result.Value, result.GasPrice = new(hexutil.Big), new(hexutil.Big)
+		result.V, result.R, result.S = new(hexutil.Big), new(hexutil.Big), new(hexutil.Big)
+		return result
+	}
+	result.Nonce, result.Gas = hexutil.Uint64(tx.Nonce), hexutil.Uint64(tx.Gas)
+	result.From, result.To = common.BytesToAddress(tx.From), ethTransactionRecipient(tx)
+	result.Value, result.GasPrice = (*hexutil.Big)(tx.Amount.ToBig()), (*hexutil.Big)(tx.GasPrice.ToBig())
+	if tx.GetType() == ctrlertypes.TRX_CONTRACT {
+		result.Input = hexutil.Bytes(tx.Payload.(*ctrlertypes.TrxPayloadContract).Data)
+	}
+	v := new(big.Int).SetUint64(uint64(tx.Sig[64]))
+	if in.ethereum {
+		v.Add(v, new(big.Int).Lsh(in.chainID, 1))
+	}
+	result.V = (*hexutil.Big)(v)
+	result.R = (*hexutil.Big)(new(big.Int).SetBytes(tx.Sig[:32]))
+	result.S = (*hexutil.Big)(new(big.Int).SetBytes(tx.Sig[32:64]))
+	return result
 }
 
 func ethLookupTransaction(ctx *tmrpctypes.Context, hash common.Hash) (*ethIncludedTransaction, error) {
@@ -133,10 +227,10 @@ func ethLookupTransaction(ctx *tmrpctypes.Context, hash common.Hash) (*ethInclud
 	if err != nil {
 		return nil, err
 	}
-	if tx.Hash != hash.Hex() {
+	if tx.hash != hash {
 		return nil, fmt.Errorf("indexed transaction hash does not match block result")
 	}
-	return &ethIncludedTransaction{block: block, results: results, index: index, tx: tx}, nil
+	return tx, nil
 }
 
 func ethGetTransactionByHash(ctx *tmrpctypes.Context, hash common.Hash) (*ethTransaction, error) {
@@ -144,5 +238,5 @@ func ethGetTransactionByHash(ctx *tmrpctypes.Context, hash common.Hash) (*ethTra
 	if err != nil || included == nil {
 		return nil, err
 	}
-	return included.tx, nil
+	return included.transaction(), nil
 }

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ethereum/go-ethereum/common/hexutil"
 	gethrpc "github.com/ethereum/go-ethereum/rpc"
 	"github.com/stretchr/testify/require"
 )
@@ -115,7 +116,7 @@ func TestEthServerOptionalParams(t *testing.T) {
 	for _, method := range []string{"eth_getBlockByNumber", "eth_getBlockByHash"} {
 		blockID := "0xc"
 		if method == "eth_getBlockByHash" {
-			blockID = ethData(fixture.blocks[12].BlockID.Hash)
+			blockID = hexutil.Encode(fixture.blocks[12].BlockID.Hash)
 		}
 		for _, suffix := range []string{"", ",null", ",false", ",true"} {
 			t.Run(method+suffix, func(t *testing.T) {
@@ -126,9 +127,9 @@ func TestEthServerOptionalParams(t *testing.T) {
 				}
 				require.NoError(t, json.Unmarshal(response.Result, &block))
 				require.Len(t, block.Transactions, 1)
-				wantHash := ethData(fixture.blocks[12].Block.Txs[0].Hash())
+				wantHash := hexutil.Encode(fixture.blocks[12].Block.Txs[0].Hash())
 				if suffix == ",true" {
-					var tx ethTransaction
+					var tx ethTestTransactionJSON
 					require.NoError(t, json.Unmarshal(block.Transactions[0], &tx))
 					require.Equal(t, wantHash, tx.Hash)
 					require.Equal(t, "0xbea701", tx.ChainID)
