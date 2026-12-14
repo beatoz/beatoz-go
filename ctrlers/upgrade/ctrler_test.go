@@ -69,11 +69,17 @@ func Test_InitLedger(t *testing.T) {
 			ctrler.SetMigration("v2", nil)
 
 			xerr := ctrler.InitLedger(&genesis.GenesisAppState{InitBinVersion: test.initBinVersion})
+			done, getErr := ctrler.getCompletedUpgrade(test.initBinVersion, true)
+			require.NoError(t, getErr)
 			if test.errMsg != "" {
 				require.ErrorContains(t, xerr, test.errMsg)
+				require.Nil(t, done)
 				return
 			}
 			require.NoError(t, xerr)
+			require.NotNil(t, done)
+			require.Equal(t, test.initBinVersion, done.Name())
+			require.EqualValues(t, 0, done.Height())
 		})
 	}
 }

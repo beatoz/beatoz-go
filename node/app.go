@@ -289,11 +289,9 @@ func (ctrler *BeatozApp) InitChain(req abcitypes.RequestInitChain) abcitypes.Res
 		panic(xerr)
 	}
 
-	if types.IsBTIP64(req.ChainId, req.InitialHeight) {
-		if xerr := ctrler.upgradeCtrler.InitLedger(appState); xerr != nil {
-			ctrler.logger.Error("fail to initialize upgrade controller", "error", xerr)
-			panic(xerr)
-		}
+	if xerr := ctrler.upgradeCtrler.InitLedger(appState); xerr != nil {
+		ctrler.logger.Error("fail to initialize upgrade controller", "error", xerr)
+		panic(xerr)
 	}
 
 	appHash, err := appState.Hash()

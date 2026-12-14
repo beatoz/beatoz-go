@@ -89,7 +89,7 @@ func TestUpgradeQuery(t *testing.T) {
 		result string
 	}{
 		{name: "reserved_none", method: "upgrade_reserved", args: []interface{}{"0"}, code: abcitypes.CodeTypeOK, result: ""},
-		{name: "completed_all", method: "upgrade_completed", args: []interface{}{"", "0"}, code: abcitypes.CodeTypeOK, result: `[]`},
+		{name: "completed_all", method: "upgrade_completed", args: []interface{}{"", "0"}, code: abcitypes.CodeTypeOK, result: `[{"name":"","height":"0"}]`},
 		{name: "completed_unknown_name", method: "upgrade_completed", args: []interface{}{"v2", "0"}, code: xerrors.ErrQuery.Code(), result: ""},
 	} {
 		t.Run(test.name, func(t *testing.T) {

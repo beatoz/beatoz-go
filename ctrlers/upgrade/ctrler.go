@@ -59,8 +59,8 @@ func (ctrler *UpgradeCtrler) SetMigration(name string, fn func(*ctrlertypes.Bloc
 }
 
 func (ctrler *UpgradeCtrler) InitLedger(req interface{}) xerrors.XError {
-	ctrler.mtx.RLock()
-	defer ctrler.mtx.RUnlock()
+	ctrler.mtx.Lock()
+	defer ctrler.mtx.Unlock()
 
 	genAppState, ok := req.(*genesis.GenesisAppState)
 	if !ok {
@@ -70,7 +70,8 @@ func (ctrler *UpgradeCtrler) InitLedger(req interface{}) xerrors.XError {
 		return xerrors.NewOrdinary("wrong binary").Wrapf(
 			"binary upgrade name %q, initial binary version %q", ctrler.upgradeName, genAppState.InitBinVersion)
 	}
-	return nil
+	done := NewUpgradeDone(genAppState.InitBinVersion, 0)
+	return ctrler.upgradeState.Set(common.LedgerKeyUpgradeDone(done.Name()), done, true)
 }
 
 func (ctrler *UpgradeCtrler) ValidateTrx(_ *ctrlertypes.TrxContext) xerrors.XError {
