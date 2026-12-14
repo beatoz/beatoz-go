@@ -14,6 +14,7 @@ import (
 	"github.com/beatoz/beatoz-go/ctrlers/mocks/gov"
 	ctrlertypes "github.com/beatoz/beatoz-go/ctrlers/types"
 	"github.com/beatoz/beatoz-go/ctrlers/vm/evm"
+	"github.com/beatoz/beatoz-go/types/xerrors"
 	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
@@ -22,7 +23,6 @@ import (
 	abci "github.com/tendermint/tendermint/abci/types"
 	tmlog "github.com/tendermint/tendermint/libs/log"
 	tmproto "github.com/tendermint/tendermint/proto/tendermint/types"
-	"github.com/tendermint/tendermint/proxy"
 )
 
 // A fixed-output precompile lets the HTTP and ABCI paths run with known EVM results.
@@ -35,19 +35,26 @@ func (*fixedCallOutput) RequiredGas([]byte) uint64      { return 100 }
 func (out *fixedCallOutput) Run([]byte) ([]byte, error) { return out.data, out.err }
 
 type callOutputQuery struct {
-	proxy.AppConnQuery
+	*ethRPCFixture
+	limits    *ctrlertypes.EthGasLimits
+	govErr    xerrors.XError
 	ctrler    *evm.EVMCtrler
 	valueSize int
 }
 
 func (q *callOutputQuery) QuerySync(req abci.RequestQuery) (*abci.ResponseQuery, error) {
 	if req.Path != "eth_call" && req.Path != "eth_estimateGas" {
-		return q.AppConnQuery.QuerySync(req)
+		return q.ethRPCFixture.QuerySync(req)
 	}
-	value, err := q.ctrler.QueryEth(req, 1_000_000)
+	q.queries = append(q.queries, req)
+	value, err := q.ctrler.QueryEth(req, q.limits, q.govErr)
 	q.valueSize = len(value)
 	if err != nil {
-		return &abci.ResponseQuery{Code: err.Code(), Log: err.Error()}, nil
+		resp := &abci.ResponseQuery{Code: err.Code(), Log: err.Error()}
+		if err == q.govErr {
+			resp.Codespace = "gov_params"
+		}
+		return resp, nil
 	}
 	return &abci.ResponseQuery{Value: value}, nil
 }
@@ -60,6 +67,10 @@ func TestEthCallOutputLimits(t *testing.T) {
 	accounts, err := account.NewAcctCtrler(cfg, logger)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, accounts.Close()) })
+	to := common.HexToAddress("0x1234")
+	acct := ctrlertypes.NewAccount(to.Bytes())
+	acct.SetCode([]byte{1})
+	require.NoError(t, accounts.SetAccount(acct, true))
 	_, _, err = accounts.Commit()
 	require.NoError(t, err)
 	ctrler := evm.NewEVMCtrler(cfg, accounts, logger)
@@ -71,7 +82,6 @@ func TestEthCallOutputLimits(t *testing.T) {
 	_, height, err := ctrler.Commit()
 	require.NoError(t, err)
 
-	to := common.HexToAddress("0x1234")
 	output := new(fixedCallOutput)
 	require.NotContains(t, vm.PrecompiledContractsCancun, to)
 	vm.PrecompiledContractsCancun[to] = output
@@ -79,8 +89,7 @@ func TestEthCallOutputLimits(t *testing.T) {
 	handler, f := ethTestRPCHandler(t)
 	f.baseHeight, f.blockHeight, f.appHeight = height, height, height
 	f.blocks[height] = ethTestBlock(height)
-	f.accounts[string(to[:])] = []byte(`{"code":"00"}`)
-	query := &callOutputQuery{AppConnQuery: f, ctrler: ctrler}
+	query := &callOutputQuery{ethRPCFixture: f, ctrler: ctrler, limits: &ctrlertypes.EthGasLimits{BlockGasLimit: 1_000_000, MinTrxGas: 5000}}
 	f.env.ProxyAppQuery = query
 	params := fmt.Sprintf(`[{"to":%q}]`, to)
 	const revertLimit = 16384

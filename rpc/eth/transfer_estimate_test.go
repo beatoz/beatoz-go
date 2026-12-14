@@ -26,13 +26,15 @@ import (
 
 type estimateQuery struct {
 	proxy.AppConnQuery
-	evmResult *abci.ResponseQuery
+	result *abci.ResponseQuery
+	paths  []string
 }
 
 func (q *estimateQuery) QuerySync(req abci.RequestQuery) (*abci.ResponseQuery, error) {
+	q.paths = append(q.paths, req.Path)
 	res, err := q.AppConnQuery.QuerySync(req)
 	if req.Path == "eth_estimateGas" {
-		q.evmResult = res
+		q.result = res
 	}
 	return res, err
 }
@@ -93,12 +95,17 @@ func TestTransferEstimateInApp(t *testing.T) {
 		body, err := json.Marshal([]map[string]string{args})
 		require.NoError(t, err)
 		response := request("eth_estimateGas", string(body))
+		require.Equal(t, []string{"block_height", "eth_estimateGas"}, query.paths)
+		require.NotNil(t, query.result)
+		require.Equal(t, abci.CodeTypeOK, query.result.Code, query.result.Log)
+		var estimate ctrlertypes.VMCallResult
+		require.NoError(t, jsonx.Unmarshal(query.result.Value, &estimate))
 		var gas hexutil.Uint64
 		if tc.invalidRecipient {
 			require.NotNil(t, response.Error)
 			require.Equal(t, -32000, response.Error.Code)
 			require.Equal(t, "invalid account type", response.Error.Message)
-			require.Nil(t, query.evmResult)
+			require.Equal(t, "invalid account type", estimate.Err)
 			response = request("eth_call", string(body))
 			require.Nil(t, response.Error)
 			require.JSONEq(t, `"0x"`, string(response.Result))
@@ -106,17 +113,24 @@ func TestTransferEstimateInApp(t *testing.T) {
 		} else {
 			require.Nil(t, response.Error)
 			require.NoError(t, json.Unmarshal(response.Result, &gas))
-			if tc.evm {
-				require.NotNil(t, query.evmResult)
-				var estimate ctrlertypes.VMCallResult
-				require.NoError(t, jsonx.Unmarshal(query.evmResult.Value, &estimate))
-				require.EqualValues(t, max(estimate.UsedGas, params.MinTrxGas()), gas)
-				if tc.to != nil {
-					require.Less(t, estimate.UsedGas, params.MinTrxGas())
-				}
+			require.Empty(t, estimate.Err)
+			require.EqualValues(t, estimate.UsedGas, gas)
+			if tc.to == nil {
+				require.Greater(t, estimate.UsedGas, params.MinTrxGas())
 			} else {
-				require.Nil(t, query.evmResult)
 				require.EqualValues(t, params.MinTrxGas(), gas)
+				if tc.evm {
+					call := ctrlertypes.EthCallRequest{From: from, To: *tc.to, Gas: 39_999}
+					call.Value[31] = 1
+					resp, err := client.QuerySync(abci.RequestQuery{Path: "eth_call", Data: call.Encode(), Height: height})
+					require.NoError(t, err)
+					require.Equal(t, abci.CodeTypeOK, resp.Code, resp.Log)
+					var execution ctrlertypes.VMCallResult
+					require.NoError(t, jsonx.Unmarshal(resp.Value, &execution))
+					require.Empty(t, execution.Err)
+					require.EqualValues(t, 21_381, execution.UsedGas)
+					require.Less(t, execution.UsedGas, int64(gas))
+				}
 			}
 		}
 

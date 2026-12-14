@@ -1,6 +1,7 @@
 package gov
 
 import (
+	"errors"
 	"fmt"
 
 	ctrlertypes "github.com/beatoz/beatoz-go/ctrlers/types"
@@ -8,32 +9,37 @@ import (
 	"github.com/beatoz/beatoz-go/types/xerrors"
 )
 
-// BlockGasLimitAt returns the governance limit committed at height.
-func (ctrler *GovCtrler) BlockGasLimitAt(height int64) (int64, xerrors.XError) {
+var ErrStateUnavailable = errors.New("governance state unavailable")
+
+func (ctrler *GovCtrler) GasLimitsAt(height int64) (*ctrlertypes.EthGasLimits, xerrors.XError) {
 	if height <= 0 {
-		return 0, xerrors.ErrQuery.Wrapf("invalid query height: %d", height)
+		return nil, xerrors.ErrQuery.Wrapf("invalid query height: %d", height)
 	}
 	ctrler.mtx.RLock()
 	defer ctrler.mtx.RUnlock()
 
 	if ctrler.govState == nil {
-		return 0, xerrors.ErrQuery.Wrapf("governance state unavailable at height %d", height)
+		return nil, xerrors.ErrQuery.Wrap(fmt.Errorf("%w at height %d", ErrStateUnavailable, height))
 	}
 	snapshot, xerr := ctrler.govState.ImitableLedgerAt(height)
 	if xerr != nil {
-		return 0, xerrors.ErrQuery.Wrap(xerr)
+		return nil, xerrors.ErrQuery.Wrap(xerr)
 	}
 	item, xerr := snapshot.Get(common.LedgerKeyGovParams())
 	if xerr != nil {
-		return 0, xerrors.ErrQuery.Wrap(xerr)
+		return nil, xerrors.ErrQuery.Wrap(xerr)
 	}
 	params, ok := item.(*ctrlertypes.GovParams)
 	if !ok || params == nil {
-		return 0, xerrors.ErrQuery.Wrapf("missing governance parameters at height %d", height)
+		return nil, xerrors.ErrQuery.Wrapf("missing governance parameters at height %d", height)
 	}
-	limit := params.BlockGasLimit()
-	if limit <= 0 {
-		return 0, xerrors.From(fmt.Errorf("invalid block gas limit %d at height %d", limit, height))
+	v := params.GetValues()
+	limits := &ctrlertypes.EthGasLimits{
+		BlockGasLimit: v.BlockGasLimit, MinTrxGas: v.MinTrxGas, MissingGasPrice: len(v.XGasPrice) == 0,
 	}
-	return limit, nil
+	// An EVM estimate checks the admission floor before reporting an invalid block limit.
+	if limits.BlockGasLimit <= 0 {
+		return limits, xerrors.From(fmt.Errorf("invalid block gas limit %d at height %d", limits.BlockGasLimit, height))
+	}
+	return limits, nil
 }

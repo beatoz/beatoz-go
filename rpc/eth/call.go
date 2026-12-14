@@ -4,15 +4,12 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"math/big"
 
 	ctrlertypes "github.com/beatoz/beatoz-go/ctrlers/types"
 	"github.com/beatoz/beatoz-go/libs/jsonx"
-	"github.com/beatoz/beatoz-go/types/xerrors"
 	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
-	"github.com/ethereum/go-ethereum/core"
 	"github.com/ethereum/go-ethereum/core/vm"
 	tmrpccore "github.com/tendermint/tendermint/rpc/core"
 	tmrpctypes "github.com/tendermint/tendermint/rpc/jsonrpc/types"
@@ -132,74 +129,10 @@ func ethCall(ctx *tmrpctypes.Context, args ethCallArgs, blockTag *ethBlockNumber
 	return hexutil.Bytes(result.ReturnData), nil
 }
 
-func ethCheckTransferBalance(ctx *tmrpctypes.Context, req *ctrlertypes.EthCallRequest, height int64, receiver *ethAccount) error {
-	value := new(big.Int).SetBytes(req.Value[:])
-	if value.Sign() == 0 {
-		return nil
-	}
-	sender := receiver
-	if req.From != req.To {
-		var err error
-		sender, err = ethQueryAccountAt(ctx, req.From, height)
-		if err != nil {
-			return err
-		}
-	}
-	balance, err := sender.balanceInt()
-	if err != nil {
-		return err
-	}
-	if balance.Cmp(value) < 0 {
-		return fmt.Errorf("%w: address %s have %s want %s", core.ErrInsufficientFunds, req.From.Hex(), balance, value)
-	}
-	return nil
-}
-
-// For EVM execution, ethEstimateGas uses the eth_estimateGas ABCI query's peak gas
-// (used + refunded) with the 63/64 rule, then binary search within 32 total executions
-// and one shared query timeout. Only legacy vm_estimate_gas returns single-run usage.
 func ethEstimateGas(ctx *tmrpctypes.Context, args ethCallArgs, blockTag *ethBlockNumberOrHashParam) (hexutil.Uint64, error) {
 	req, height, err := args.requestAt(ctx, blockTag)
 	if err != nil {
 		return 0, err
-	}
-	var receiver *ethAccount
-	var accountErr error
-	if args.To != nil {
-		receiver, accountErr = ethQueryAccountAt(ctx, req.To, height)
-		if accountErr == nil && len(receiver.Code) == 0 && len(req.Data) != 0 {
-			return 0, xerrors.ErrInvalidAccountType
-		}
-	}
-	// Preserve the governance error when both historical reads fail.
-	params, err := ethGovGasFieldsAt(ctx, height)
-	if err != nil {
-		return 0, err
-	}
-	nativeTransfer := receiver != nil && len(receiver.Code) == 0
-	if nativeTransfer || accountErr != nil {
-		// EVM estimates validate the block limit in the ABCI query.
-		if _, err := params.priceAndLimit(); err != nil {
-			return 0, err
-		}
-	}
-	if accountErr != nil {
-		return 0, accountErr
-	}
-	minGas, err := params.minimumGas()
-	if err != nil {
-		return 0, err
-	}
-	if nativeTransfer {
-		if err := ethCheckTransferBalance(ctx, req, height, receiver); err != nil {
-			return 0, err
-		}
-	}
-	if req.Gas != 0 && req.Gas < uint64(minGas) {
-		return 0, fmt.Errorf("gas required exceeds allowance (%d)", req.Gas)
-	}
-	if nativeTransfer {
-		return hexutil.Uint64(minGas), nil
 	}
 	result, err := ethQueryVM(ctx, "eth_estimateGas", req, height)
 	if err != nil {
@@ -208,7 +141,7 @@ func ethEstimateGas(ctx *tmrpctypes.Context, args ethCallArgs, blockTag *ethBloc
 	if result.UsedGas < 0 {
 		return 0, fmt.Errorf("invalid negative gas used: %d", result.UsedGas)
 	}
-	return hexutil.Uint64(max(result.UsedGas, minGas)), nil
+	return hexutil.Uint64(result.UsedGas), nil
 }
 
 func validateEthRecipient(to *common.Address, input []byte) error {

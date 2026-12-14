@@ -98,14 +98,11 @@ func (ctrler *BeatozApp) Query(req abcitypes.RequestQuery) abcitypes.ResponseQue
 			req.Height = ctrler.lastBlockCtx.Height()
 			response.Height = req.Height
 		}
-		var blockGasLimit int64
-		blockGasLimit, xerr = ctrler.govCtrler.BlockGasLimitAt(req.Height)
-		if xerr != nil {
+		limits, govErr := ctrler.govCtrler.GasLimitsAt(req.Height)
+		response.Value, xerr = ctrler.vmCtrler.QueryEth(req, limits, govErr)
+		if govErr != nil && xerr == govErr {
 			response.Codespace = "gov_params"
-			req.Data = req.Data[:min(len(req.Data), maxLoggedDataLen)]
-			break
 		}
-		response.Value, xerr = ctrler.vmCtrler.QueryEth(req, blockGasLimit)
 		if xerr != nil && len(req.Data) > maxLoggedDataLen {
 			req.Data = req.Data[:maxLoggedDataLen]
 		}

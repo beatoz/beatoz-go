@@ -9,13 +9,20 @@ import (
 	"testing"
 	"time"
 
+	"github.com/beatoz/beatoz-go/cmd/config"
+	"github.com/beatoz/beatoz-go/ctrlers/account"
+	"github.com/beatoz/beatoz-go/ctrlers/mocks/gov"
 	ctrlertypes "github.com/beatoz/beatoz-go/ctrlers/types"
+	"github.com/beatoz/beatoz-go/ctrlers/vm/evm"
 	"github.com/beatoz/beatoz-go/types/xerrors"
 	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
+	"github.com/holiman/uint256"
 	"github.com/stretchr/testify/require"
 	abci "github.com/tendermint/tendermint/abci/types"
+	tmlog "github.com/tendermint/tendermint/libs/log"
+	tmproto "github.com/tendermint/tendermint/proto/tendermint/types"
 )
 
 func TestEthServerCallData(t *testing.T) {
@@ -25,7 +32,6 @@ func TestEthServerCallData(t *testing.T) {
 	fixture.callResult = ctrlertypes.VMCallResult{UsedGas: 21000, ReturnData: []byte{0xde, 0xad, 0xbe, 0xef}}
 	from := "0x" + strings.Repeat("ab", 20)
 	to := "0x" + strings.Repeat("cd", 20)
-	fixture.accounts[string(common.HexToAddress(to).Bytes())] = []byte(`{"code":"00"}`)
 	contractHeader := make([]byte, 80)
 	copy(contractHeader[20:40], common.HexToAddress(to).Bytes())
 	for _, method := range []string{"eth_call", "eth_estimateGas"} {
@@ -153,14 +159,13 @@ func TestEthServerCallGovernanceError(t *testing.T) {
 				resp := ethServerRequest(t, handler, path, fmt.Sprintf(`[{"input":"0x00"},%q]`, tt.tag))
 				ethRequireRawError(t, resp, -32000, want)
 			}
-			fixture.codePath = "gov_params"
+			fixture.codePath = "eth_estimateGas"
 			params := fmt.Sprintf(`[{"to":"0x0000000000000000000000000000000000001234"},%q]`, tt.tag)
 			resp := ethServerRequest(t, handler, "eth_estimateGas", params)
 			ethRequireRawError(t, resp, -32000, want)
 			fixture.codePath = ""
 		})
 	}
-	fixture.govValues = map[int64][]byte{12: []byte(`{"blockGasLimit":"0","gasPrice":"1","minTrxGas":"5000"}`)}
 	fixture.queryCode = xerrors.ErrCodeOrdinary
 	for _, path := range []string{"eth_call", "eth_estimateGas"} {
 		fixture.codePath = path
@@ -168,13 +173,18 @@ func TestEthServerCallGovernanceError(t *testing.T) {
 		ethRequireRawError(t, resp, -32000, "gov_params gas values must be non-negative decimal strings")
 	}
 	fixture.codePath = ""
-	fixture.codespace = ""
 	fixture.queryCode = xerrors.ErrCodeQuery
-	fixture.queryLog = "account snapshot unavailable"
 	args := `[{"to":"0x0000000000000000000000000000000000001234"},"0xa"]`
+	query := useNativeEstimateState(t, fixture, 9)
 	resp := ethServerRequest(t, handler, "eth_estimateGas", args)
+	require.NotNil(t, resp.Error)
+	require.Contains(t, resp.Error.Message, "query failed")
+	query.limits, query.govErr = nil, xerrors.New(xerrors.ErrCodeQuery, "fixture query")
+	resp = ethServerRequest(t, handler, "eth_estimateGas", args)
 	ethRequireRawError(t, resp, -32000, fmt.Sprintf("gov_params at height 10: fixture query (code %d)", fixture.queryCode))
-	fixture.codePath = "account"
+	fixture.env.ProxyAppQuery = fixture
+	fixture.codespace = ""
+	fixture.queryLog = "account snapshot unavailable"
 	resp = ethServerRequest(t, handler, "eth_estimateGas", args)
 	ethRequireRawError(t, resp, -32000, fixture.queryLog)
 }
@@ -251,13 +261,44 @@ func TestEthUnsupportedRecipients(t *testing.T) {
 	}
 }
 
+func useNativeEstimateState(t *testing.T, f *ethRPCFixture, height int) *callOutputQuery {
+	t.Helper()
+	cfg := config.DefaultConfig("1")
+	cfg.SetRoot(t.TempDir())
+	logger := tmlog.NewNopLogger()
+	accounts, err := account.NewAcctCtrler(cfg, logger)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, accounts.Close()) })
+	sender := ctrlertypes.NewAccount(common.HexToAddress("0xabcd").Bytes())
+	sender.SetBalance(uint256.NewInt(10))
+	require.NoError(t, accounts.SetAccount(sender, true))
+	ctrler := evm.NewEVMCtrler(cfg, accounts, logger)
+	t.Cleanup(func() { require.NoError(t, ctrler.Close()) })
+	governance := gov.NewGovHandlerMock(ctrlertypes.DefaultGovParams())
+	for i := 1; i <= height; i++ {
+		block := abci.RequestBeginBlock{Header: tmproto.Header{ChainID: cfg.ChainIdHex(), Height: int64(i)}}
+		_, err := ctrler.BeginBlock(ctrlertypes.NewBlockContext(block, governance, accounts, ctrler, nil, nil, nil))
+		require.NoError(t, err)
+		_, _, err = accounts.Commit()
+		require.NoError(t, err)
+		_, _, err = ctrler.Commit()
+		require.NoError(t, err)
+	}
+	query := &callOutputQuery{ethRPCFixture: f, ctrler: ctrler, limits: &ctrlertypes.EthGasLimits{BlockGasLimit: 1_000_000, MinTrxGas: 7000}}
+	f.env.ProxyAppQuery = query
+	return query
+}
+
 func TestEthEstimateDataWithoutCode(t *testing.T) {
 	handler, f := ethTestRPCHandler(t)
 	to := common.HexToAddress("0x1234")
 	params := fmt.Sprintf(`[{"to":%q,"data":"0x00"},"0xa"]`, to)
+	useNativeEstimateState(t, f, 10)
 	response := ethServerRequest(t, handler, "eth_estimateGas", params)
 	ethRequireRawError(t, response, -32000, "invalid account type")
-	require.Equal(t, []abci.RequestQuery{{Path: "block_height"}, {Path: "account", Data: to.Bytes(), Height: 10}}, f.queries)
+	call := requireEstimateQuery(t, f.queries, 10)
+	require.Equal(t, to, call.To)
+	require.Equal(t, []byte{0}, call.Data)
 	response = ethServerRequest(t, handler, "eth_call", params)
 	require.Nil(t, response.Error)
 	require.JSONEq(t, `"0x"`, string(response.Result))
@@ -310,95 +351,71 @@ func TestEthServerCallExecutionErrors(t *testing.T) {
 	require.Equal(t, -32000, response.Error.Code)
 }
 
-func TestEthEstimateTransferPaths(t *testing.T) {
+func requireEstimateQuery(t *testing.T, queries []abci.RequestQuery, height int64) *ctrlertypes.EthCallRequest {
+	t.Helper()
+	require.Len(t, queries, 2)
+	require.Equal(t, abci.RequestQuery{Path: "block_height"}, queries[0])
+	require.Equal(t, "eth_estimateGas", queries[1].Path)
+	require.Equal(t, height, queries[1].Height)
+	call, ok := ctrlertypes.DecodeEthCallRequest(queries[1].Data)
+	require.True(t, ok)
+	return call
+}
+
+func TestEthCallAndEstimateQueryRouting(t *testing.T) {
 	handler, f := ethTestRPCHandler(t)
-	f.govValues = map[int64][]byte{
-		10: []byte(`{"blockGasLimit":"120000000","gasPrice":"1","minTrxGas":"5000"}`),
-		11: []byte(`{"blockGasLimit":"120000000","gasPrice":"1","minTrxGas":"7000"}`),
-	}
 	f.appHeight = 11
 	f.callResult = ctrlertypes.VMCallResult{UsedGas: 21000, ReturnData: []byte{0xab}}
 	to := common.HexToAddress("0x1234")
 	contract := common.HexToAddress("0xabcd")
-	f.accounts[string(contract.Bytes())] = []byte(`{"balance":"0","code":"00"}`)
 
 	for _, tc := range []struct {
-		name, args, tag, estimate string
-		height                    int64
-		receiver                  *common.Address
-		evm                       bool
+		name, args, tag string
+		height          int64
+		receiver        *common.Address
 	}{
-		{"ordinary", fmt.Sprintf(`{"to":%q}`, to), "earliest", "0x1388", 10, &to, false},
-		{"empty data and input", fmt.Sprintf(`{"to":%q,"data":"0x","input":"0x"}`, to), "pending", "0x1b58", 11, &to, false},
-		{"zero", `{"to":"0x0000000000000000000000000000000000000000"}`, "latest", "0x1b58", 11, &common.Address{}, false},
-		{"precompile", `{"to":"0x0000000000000000000000000000000000000001","input":"0x"}`, "0xa", "0x1388", 10, &common.Address{19: 1}, false},
-		{"receiver has code", fmt.Sprintf(`{"to":%q,"data":"0x"}`, contract), "0xa", "0x5208", 10, &contract, true},
-		{"data", fmt.Sprintf(`{"to":%q,"data":"0x00"}`, contract), "0xb", "0x5208", 11, &contract, true},
-		{"input", fmt.Sprintf(`{"to":%q,"input":"0x01"}`, contract), "0xb", "0x5208", 11, &contract, true},
-		{"creation", `{"input":"0x00"}`, "0xa", "0x5208", 10, nil, true},
+		{"ordinary", fmt.Sprintf(`{"to":%q}`, to), "earliest", 10, &to},
+		{"empty data and input", fmt.Sprintf(`{"to":%q,"data":"0x","input":"0x"}`, to), "pending", 11, &to},
+		{"zero", `{"to":"0x0000000000000000000000000000000000000000"}`, "latest", 11, &common.Address{}},
+		{"precompile", `{"to":"0x0000000000000000000000000000000000000001","input":"0x"}`, "0xa", 10, &common.Address{19: 1}},
+		{"receiver has code", fmt.Sprintf(`{"to":%q,"data":"0x"}`, contract), "0xa", 10, &contract},
+		{"data", fmt.Sprintf(`{"to":%q,"data":"0x00"}`, contract), "0xb", 11, &contract},
+		{"input", fmt.Sprintf(`{"to":%q,"input":"0x01"}`, contract), "0xb", 11, &contract},
+		{"creation", `{"input":"0x00"}`, "0xa", 10, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			for _, method := range []string{"eth_estimateGas", "eth_call"} {
 				f.queries = nil
 				resp := ethServerRequest(t, handler, method, fmt.Sprintf(`[%s,%q]`, tc.args, tc.tag))
 				require.Nil(t, resp.Error)
-				queries := []abci.RequestQuery{{Path: "block_height"}}
-				if method == "eth_estimateGas" && tc.receiver != nil {
-					queries = append(queries, abci.RequestQuery{Path: "account", Data: tc.receiver.Bytes(), Height: tc.height})
-				}
-				if method == "eth_estimateGas" {
-					queries = append(queries, abci.RequestQuery{Path: "gov_params", Height: tc.height})
-				}
-				want := tc.estimate
+				want := "0x5208"
 				if method == "eth_call" {
 					want = "0xab"
 				}
 				require.JSONEq(t, fmt.Sprintf("%q", want), string(resp.Result))
-				if method == "eth_call" || tc.evm {
-					require.Len(t, f.queries, len(queries)+1)
-					vmQuery := f.queries[len(queries)]
-					require.Equal(t, method, vmQuery.Path)
-					require.Equal(t, tc.height, vmQuery.Height)
+				if method == "eth_estimateGas" {
+					call := requireEstimateQuery(t, f.queries, tc.height)
+					if tc.receiver != nil {
+						require.Equal(t, *tc.receiver, call.To)
+					} else {
+						require.Equal(t, common.Address{}, call.To)
+						require.NotEmpty(t, call.Data)
+					}
 				} else {
-					require.Len(t, f.queries, len(queries))
+					require.Len(t, f.queries, 2)
+					require.Equal(t, method, f.queries[1].Path)
+					require.Equal(t, tc.height, f.queries[1].Height)
 				}
-				require.Equal(t, queries, f.queries[:len(queries)])
 			}
 		})
 	}
 }
 
-func TestEthEstimateEVMMinimum(t *testing.T) {
-	handler, f := ethTestRPCHandler(t)
-	f.govValues = map[int64][]byte{11: []byte(`{"blockGasLimit":"120000000","gasPrice":"1","minTrxGas":"40000"}`)}
-	f.callResult.UsedGas = 21_100
-	to := common.HexToAddress("0x1234")
-	f.accounts[string(to.Bytes())] = []byte(`{"code":"00"}`)
-	for _, recipient := range []string{"", fmt.Sprintf(`"to":%q,`, to)} {
-		for _, tc := range []struct{ height, gas, want string }{
-			{"0xa", "0x0", "0x526c"},
-			{"0xb", "0x0", "0x9c40"},
-			{"0xb", "0x9c40", "0x9c40"},
-			{"0xb", "0x9c3f", ""},
-		} {
-			params := fmt.Sprintf(`[{%s"input":"0x00","gas":%q},%q]`, recipient, tc.gas, tc.height)
-			resp := ethServerRequest(t, handler, "eth_estimateGas", params)
-			if tc.want == "" {
-				ethRequireRawError(t, resp, -32000, "gas required exceeds allowance (39999)")
-			} else {
-				require.Nil(t, resp.Error)
-				require.JSONEq(t, fmt.Sprintf("%q", tc.want), string(resp.Result))
-			}
-		}
-	}
-}
-
 func TestEthEstimateNativeTransferLimits(t *testing.T) {
 	handler, f := ethTestRPCHandler(t)
-	f.govValues = map[int64][]byte{10: []byte(`{"blockGasLimit":"120000000","gasPrice":"1","minTrxGas":"7000"}`)}
+	useNativeEstimateState(t, f, 10)
 	from := common.HexToAddress("0xabcd")
 	to := common.HexToAddress("0x1234")
-	f.accounts[string(from.Bytes())] = []byte(`{"balance":"10"}`)
 	for _, tc := range []struct {
 		name, args, message string
 		sender              *common.Address
@@ -423,28 +440,32 @@ func TestEthEstimateNativeTransferLimits(t *testing.T) {
 				require.Nil(t, resp.Error)
 				require.JSONEq(t, `"0x1b58"`, string(resp.Result))
 			}
-			queries := []abci.RequestQuery{{Path: "block_height"}, {Path: "account", Data: to.Bytes(), Height: 10}, {Path: "gov_params", Height: 10}}
+			call := requireEstimateQuery(t, f.queries, 10)
+			require.Equal(t, to, call.To)
 			if tc.sender != nil {
-				queries = append(queries, abci.RequestQuery{Path: "account", Data: tc.sender.Bytes(), Height: 10})
+				require.Equal(t, *tc.sender, call.From)
 			}
-			require.Equal(t, queries, f.queries)
 		})
 	}
 }
 
-func TestEthEstimateInvalidMinimum(t *testing.T) {
+func TestEthEstimateRejectionTransport(t *testing.T) {
 	handler, f := ethTestRPCHandler(t)
-	for _, field := range []string{"", `,"minTrxGas":null`, `,"minTrxGas":7000`, `,"minTrxGas":"bad"`, `,"minTrxGas":"0"`, `,"minTrxGas":"-1"`, `,"minTrxGas":"9223372036854775808"`} {
-		f.govValues = map[int64][]byte{10: []byte(`{"blockGasLimit":"120000000","gasPrice":"1"` + field + `}`)}
-		f.queries = nil
-		params := `[{"to":"0x0000000000000000000000000000000000001234"},"0xa"]`
-		resp := ethServerRequest(t, handler, "eth_estimateGas", params)
-		require.NotNil(t, resp.Error, field)
-		require.Equal(t, -32000, resp.Error.Code)
-		require.Contains(t, resp.Error.Message, "minTrxGas")
-		require.Empty(t, resp.Result)
-		require.Len(t, f.queries, 3)
-		require.Equal(t, "gov_params", f.queries[2].Path)
-		require.Nil(t, ethServerRequest(t, handler, "eth_call", params).Error)
+	controller := useNativeEstimateState(t, f, 10)
+	for _, tc := range []struct {
+		args, message string
+		code          uint32
+	}{
+		{`"data":"0x00"`, "invalid account type", xerrors.ErrCodeInvalidAccountType},
+		{`"value":"0x1"`, "insufficient funds for gas * price + value: address 0x0000000000000000000000000000000000000000 have 0 want 1", xerrors.ErrCodeOrdinary},
+		{`"gas":"0x1"`, "gas required exceeds allowance (1)", xerrors.ErrCodeOrdinary},
+	} {
+		body := `{"jsonrpc":"2.0","id":1,"method":"eth_estimateGas","params":[{"to":"0x0000000000000000000000000000000000001234",` + tc.args + `},"0xa"]}`
+		f.env.ProxyAppQuery = f
+		f.codePath, f.queryCode, f.queryLog = "eth_estimateGas", tc.code, tc.message
+		previous := ethServerPost(t, handler, body)
+		require.JSONEq(t, fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":%q}}`, tc.message), string(previous))
+		f.env.ProxyAppQuery = controller
+		require.Equal(t, previous, ethServerPost(t, handler, body))
 	}
 }

@@ -81,12 +81,7 @@ func TestEthServerQueryHeightsAndErrors(t *testing.T) {
 					height = fixture.appHeight
 				}
 				if height > 0 {
-					if tt.method == "eth_estimateGas" {
-						require.Len(t, fixture.queries, 3)
-						require.Equal(t, "gov_params", fixture.queries[1].Path)
-					} else {
-						require.Len(t, fixture.queries, 2)
-					}
+					require.Len(t, fixture.queries, 2)
 					require.Equal(t, "block_height", fixture.queries[0].Path)
 				} else {
 					require.Len(t, fixture.queries, 1)

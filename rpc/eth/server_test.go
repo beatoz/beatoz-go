@@ -45,7 +45,7 @@ func ethServerRequest(t *testing.T, handler http.Handler, method, params string)
 }
 
 func TestEthServerMethods(t *testing.T) {
-	ethTestRPCHandler(t)
+	_, fixture := ethTestRPCHandler(t)
 	handler, err := newEthRPCHandler(nil)
 	require.NoError(t, err)
 	clientVersion, err := ethClientVersion(ethTMContext())
@@ -60,6 +60,7 @@ func TestEthServerMethods(t *testing.T) {
 	require.NoError(t, json.Unmarshal(fullBlock.Result, &block))
 	require.Len(t, block.Transactions, 1)
 	address := `"0x` + strings.Repeat("ab", 20) + `"`
+	fixture.callResult.UsedGas = 5000
 	for _, tt := range []struct {
 		method, params, want string
 	}{

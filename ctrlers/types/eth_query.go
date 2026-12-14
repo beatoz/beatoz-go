@@ -52,6 +52,12 @@ func DecodeEthCallRequest(b []byte) (*EthCallRequest, bool) {
 	}, true
 }
 
+type EthGasLimits struct {
+	BlockGasLimit   int64
+	MinTrxGas       int64
+	MissingGasPrice bool
+}
+
 // EthStorageRequest is the ABCI payload for eth_getStorageAt.
 type EthStorageRequest struct {
 	Address common.Address

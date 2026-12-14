@@ -31,45 +31,18 @@ type ethGasParams struct {
 	gasPrice      *big.Int
 }
 
-type ethGovGasFields struct {
-	BlockGasLimit string          `json:"blockGasLimit"`
-	GasPrice      string          `json:"gasPrice"`
-	MinTrxGas     json.RawMessage `json:"minTrxGas"`
-}
-
-func (p *ethGovGasFields) minimumGas() (int64, error) {
-	var decimal string
-	if err := json.Unmarshal(p.MinTrxGas, &decimal); err != nil {
-		return 0, fmt.Errorf("invalid gov_params minTrxGas: %w", err)
-	}
-	gas, err := strconv.ParseUint(decimal, 10, 63)
-	if err != nil || gas == 0 {
-		return 0, fmt.Errorf("invalid gov_params minTrxGas %q", decimal)
-	}
-	return int64(gas), nil
-}
-
-func ethGovGasFieldsAt(ctx *tmrpctypes.Context, height int64) (*ethGovGasFields, error) {
+func ethGovParams(ctx *tmrpctypes.Context, height int64) (*ethGasParams, error) {
 	value, err := ethABCIQuery(ctx, "gov_params", nil, height)
 	if err != nil {
 		return nil, err
 	}
-	var params ethGovGasFields
+	var params struct {
+		BlockGasLimit string `json:"blockGasLimit"`
+		GasPrice      string `json:"gasPrice"`
+	}
 	if err := json.Unmarshal(value, &params); err != nil {
 		return nil, fmt.Errorf("invalid gov_params: %w", err)
 	}
-	return &params, nil
-}
-
-func ethGovParams(ctx *tmrpctypes.Context, height int64) (*ethGasParams, error) {
-	params, err := ethGovGasFieldsAt(ctx, height)
-	if err != nil {
-		return nil, err
-	}
-	return params.priceAndLimit()
-}
-
-func (params *ethGovGasFields) priceAndLimit() (*ethGasParams, error) {
 	for _, number := range []string{params.BlockGasLimit, params.GasPrice} {
 		if number == "" || strings.IndexFunc(number, func(r rune) bool { return r < '0' || r > '9' }) >= 0 {
 			return nil, errInvalidGovGasValues
