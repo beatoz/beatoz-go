@@ -17,6 +17,7 @@ import (
 	"github.com/beatoz/sfeeder/client"
 	"github.com/spf13/cobra"
 	"github.com/tendermint/tendermint/libs/log"
+	tmnode "github.com/tendermint/tendermint/node"
 	tmp2p "github.com/tendermint/tendermint/p2p"
 	"github.com/tendermint/tendermint/types"
 )
@@ -167,12 +168,7 @@ func NewRunNodeCmd(nodeProvider node.Provider) *cobra.Command {
 
 			ethServer, err := rpc.PrepareEthRPC(n, rootConfig.EthRPC)
 			if err != nil {
-				if stopErr := n.ProxyApp().Stop(); stopErr != nil {
-					logger.Error("unable to stop the beatoz proxy app", "error", stopErr)
-				}
-				if stopErr := n.Stop(); stopErr != nil {
-					logger.Error("unable to stop the beatoz node", "error", stopErr)
-				}
+				stopNode(n, logger)
 				return fmt.Errorf("failed to start Ethereum RPC: %w", err)
 			}
 
@@ -182,12 +178,7 @@ func NewRunNodeCmd(nodeProvider node.Provider) *cobra.Command {
 			trapSignal(logger, func() {
 				stopEthRPC(ethServer, logger)
 				if n.IsRunning() {
-					if err := n.ProxyApp().Stop(); err != nil {
-						logger.Error("unable to stop the beatoz proxy app", "error", err)
-					}
-					if err := n.Stop(); err != nil {
-						logger.Error("unable to stop the beatoz node", "error", err)
-					}
+					stopNode(n, logger)
 				}
 			})
 
@@ -202,6 +193,15 @@ func NewRunNodeCmd(nodeProvider node.Provider) *cobra.Command {
 
 	AddNodeFlags(cmd)
 	return cmd
+}
+
+func stopNode(n *tmnode.Node, logger log.Logger) {
+	if err := n.ProxyApp().Stop(); err != nil {
+		logger.Error("unable to stop the beatoz proxy app", "error", err)
+	}
+	if err := n.Stop(); err != nil {
+		logger.Error("unable to stop the beatoz node", "error", err)
+	}
 }
 
 func checkGenesisHash(config *cfg.Config) error {

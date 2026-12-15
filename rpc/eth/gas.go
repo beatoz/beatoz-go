@@ -96,7 +96,7 @@ func ethFeeHistory(ctx *tmrpctypes.Context, blockCount gethmath.HexOrDecimal64, 
 	blocks := make([]ethFeeHistoryBlock, 0, count)
 	for i := uint64(0); i < count; i++ {
 		h := oldest + int64(i)
-		results, err := tmrpccore.BlockResults(ctx, &h)
+		results, err := readEthBlockResults(ctx, h)
 		if err != nil {
 			return nil, err
 		}

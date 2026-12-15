@@ -603,7 +603,7 @@ func (ctrler *BeatozApp) asyncExecTrxContext(txctx *ctrlertypes.TrxContext) *abc
 func (ctrler *BeatozApp) asyncExecTrxContextBTIP35(txctx *ctrlertypes.TrxContext) *abcitypes.ResponseDeliverTx {
 	// add default event attrs
 	txctx.Events = append(txctx.Events, abcitypes.Event{
-		Type: "tx",
+		Type: ctrlertypes.TxEventType,
 		Attributes: []abcitypes.EventAttribute{
 			{Key: []byte(ctrlertypes.EVENT_ATTR_TXTYPE), Value: []byte(txctx.Tx.TypeString()), Index: true},
 			{Key: []byte(ctrlertypes.EVENT_ATTR_TXSENDER), Value: []byte(txctx.Tx.From.String()), Index: true},
@@ -629,7 +629,7 @@ func (ctrler *BeatozApp) asyncExecTrxContextBTIP35(txctx *ctrlertypes.TrxContext
 			GasUsed:   txctx.GasUsed,
 		}
 		if ethHashAttr != nil && txctx.GasUsed > 0 {
-			txctx.Events = []abcitypes.Event{{Type: "tx", Attributes: []abcitypes.EventAttribute{*ethHashAttr}}}
+			txctx.Events = []abcitypes.Event{{Type: ctrlertypes.TxEventType, Attributes: []abcitypes.EventAttribute{*ethHashAttr}}}
 			resp.Events = txctx.Events
 		}
 		return resp
@@ -653,7 +653,7 @@ func (ctrler *BeatozApp) _asyncExecTrxContext(txctx *ctrlertypes.TrxContext) *ab
 
 		// add event
 		txctx.Events = append(txctx.Events, abcitypes.Event{
-			Type: "tx",
+			Type: ctrlertypes.TxEventType,
 			Attributes: []abcitypes.EventAttribute{
 				{Key: []byte(ctrlertypes.EVENT_ATTR_TXTYPE), Value: []byte(txctx.Tx.TypeString()), Index: true},
 				{Key: []byte(ctrlertypes.EVENT_ATTR_TXSENDER), Value: []byte(txctx.Tx.From.String()), Index: true},
@@ -679,7 +679,7 @@ func (ctrler *BeatozApp) _asyncExecTrxContext(txctx *ctrlertypes.TrxContext) *ab
 
 		// add event
 		txctx.Events = append(txctx.Events, abcitypes.Event{
-			Type: "tx",
+			Type: ctrlertypes.TxEventType,
 			Attributes: []abcitypes.EventAttribute{
 				{Key: []byte(ctrlertypes.EVENT_ATTR_TXTYPE), Value: []byte(txctx.Tx.TypeString()), Index: true},
 				{Key: []byte(ctrlertypes.EVENT_ATTR_TXSENDER), Value: []byte(txctx.Tx.From.String()), Index: true},
@@ -703,7 +703,7 @@ func (ctrler *BeatozApp) _asyncExecTrxContext(txctx *ctrlertypes.TrxContext) *ab
 }
 
 func appendEthHashEventAttribute(txctx *ctrlertypes.TrxContext) *abcitypes.EventAttribute {
-	event := txctx.LastEventOfType("tx")
+	event := txctx.LastEventOfType(ctrlertypes.TxEventType)
 	if event == nil {
 		return nil
 	}

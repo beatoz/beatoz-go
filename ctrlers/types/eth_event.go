@@ -5,7 +5,10 @@ import (
 	abcitypes "github.com/tendermint/tendermint/abci/types"
 )
 
-const EthHashAttributeKey = "ethhash"
+const (
+	TxEventType         = "tx"
+	EthHashAttributeKey = "ethhash"
+)
 
 func EthHashIndexValue(hash bytes.HexBytes) string {
 	return hash.String()

@@ -85,11 +85,7 @@ func ethBlockTransactionByIndex(ctx *tmrpctypes.Context, block *coretypes.Result
 	if block == nil || block.Block == nil || index >= uint64(len(block.Block.Txs)) {
 		return nil, nil
 	}
-	results, err := ethTransactionBlockResults(ctx, block)
-	if err != nil {
-		return nil, err
-	}
-	included, err := ethTransactionAt(ctx, block, results, index)
+	included, err := ethTransactionAt(ctx, block, index)
 	if err != nil {
 		return nil, err
 	}
@@ -113,7 +109,14 @@ func readEthBlockHeader(block *coretypes.ResultBlock) (ethBlockHeader, error) {
 	return ethBlockHeader{hash: common.BytesToHash(block.BlockID.Hash), number: number, timestamp: timestamp}, nil
 }
 
-func ethTransactionAt(ctx *tmrpctypes.Context, block *coretypes.ResultBlock, results *coretypes.ResultBlockResults, index uint64) (*ethIncludedTransaction, error) {
+func ethTransactionAt(ctx *tmrpctypes.Context, block *coretypes.ResultBlock, index uint64) (*ethIncludedTransaction, error) {
+	results, err := readEthBlockResults(ctx, block.Block.Height)
+	if err != nil {
+		return nil, err
+	}
+	if err := validateEthBlockResults(block.Block, results); err != nil {
+		return nil, err
+	}
 	header, err := readEthBlockHeader(block)
 	if err != nil {
 		return nil, err
@@ -130,7 +133,7 @@ func ethBlockResponse(ctx *tmrpctypes.Context, block *coretypes.ResultBlock, txD
 		return json.RawMessage("null"), nil
 	}
 	height := block.Block.Height
-	results, err := tmrpccore.BlockResults(ctx, &height)
+	results, err := readEthBlockResults(ctx, height)
 	if err != nil {
 		return nil, err
 	}
@@ -187,8 +190,8 @@ func formatEthBlock(block *coretypes.ResultBlock, results *coretypes.ResultBlock
 	if err != nil {
 		return nil, err
 	}
-	if results.Height != b.Height || len(results.TxsResults) != len(b.Txs) {
-		return nil, fmt.Errorf("block results do not match block %d", b.Height)
+	if err := validateEthBlockResults(b, results); err != nil {
+		return nil, err
 	}
 	var bloom ethtypes.Bloom
 	err = ethVisitBlockLogs(context.Background(), b.Height, results.TxsResults, 0, func(log *ethtypes.Log) error {

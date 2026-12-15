@@ -25,7 +25,7 @@ func ethCanonicalTransactionHash(tx tmtypes.Tx, result *abci.ResponseDeliverTx) 
 	hash := common.BytesToHash(tx.Hash())
 	found := false
 	for _, event := range result.Events {
-		if event.Type != "tx" {
+		if event.Type != ctrlertypes.TxEventType {
 			continue
 		}
 		for _, attr := range event.Attributes {
@@ -45,16 +45,26 @@ func ethCanonicalTransactionHash(tx tmtypes.Tx, result *abci.ResponseDeliverTx) 
 	return hash, found, nil
 }
 
-func ethTransactionBlockResults(ctx *tmrpctypes.Context, block *coretypes.ResultBlock) (*coretypes.ResultBlockResults, error) {
-	height := block.Block.Height
-	results, err := tmrpccore.BlockResults(ctx, &height)
-	if err != nil {
-		return nil, err
+func readEthBlockResults(ctx *tmrpctypes.Context, height int64) (*coretypes.ResultBlockResults, error) {
+	return tmrpccore.BlockResults(ctx, &height)
+}
+
+const ethBlockResultsMismatch = "block results do not match block %d"
+
+func validateEthBlockResults(block *tmtypes.Block, results *coretypes.ResultBlockResults) error {
+	if results == nil || results.Height != block.Height || len(results.TxsResults) != len(block.Txs) {
+		return fmt.Errorf(ethBlockResultsMismatch, block.Height)
 	}
-	if results == nil || results.Height != height || len(results.TxsResults) != len(block.Block.Txs) {
-		return nil, fmt.Errorf("block results do not match block %d", height)
+	return nil
+}
+
+func validateEthLogBlock(height int64, block *coretypes.ResultBlock, results *coretypes.ResultBlockResults) error {
+	// Logs use the queried height and need the block hash to fill in each match.
+	if block == nil || block.Block == nil || block.Block.Height != height || len(block.BlockID.Hash) != common.HashLength ||
+		len(results.TxsResults) != len(block.Block.Txs) {
+		return fmt.Errorf(ethBlockResultsMismatch, height)
 	}
-	return results, nil
+	return nil
 }
 
 type ethIncludedTransaction struct {
@@ -153,7 +163,7 @@ func ethIndexCall[T any](operation string, call func() (*T, error)) (result *T, 
 func ethLookupTransaction(ctx *tmrpctypes.Context, hash common.Hash) (*ethIncludedTransaction, error) {
 	page, perPage := 1, 1
 	// The core sorts by height and index before pagination.
-	query := fmt.Sprintf("tx.%s='%s'", ctrlertypes.EthHashAttributeKey, ctrlertypes.EthHashIndexValue(hash[:]))
+	query := fmt.Sprintf("%s.%s='%s'", ctrlertypes.TxEventType, ctrlertypes.EthHashAttributeKey, ctrlertypes.EthHashIndexValue(hash[:]))
 	search, err := ethIndexCall("search", func() (*coretypes.ResultTxSearch, error) {
 		return tmrpccore.TxSearch(ctx, query, false, &page, &perPage, "asc")
 	})
@@ -202,11 +212,7 @@ func ethLookupTransaction(ctx *tmrpctypes.Context, hash common.Hash) (*ethInclud
 		index >= uint64(len(block.Block.Txs)) || !bytes.Equal(block.Block.Txs[index], indexed.Tx) {
 		return nil, fmt.Errorf("indexed transaction does not match block %d", indexed.Height)
 	}
-	results, err := ethTransactionBlockResults(ctx, block)
-	if err != nil {
-		return nil, err
-	}
-	tx, err := ethTransactionAt(ctx, block, results, index)
+	tx, err := ethTransactionAt(ctx, block, index)
 	if err != nil {
 		return nil, err
 	}

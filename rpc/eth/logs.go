@@ -280,7 +280,7 @@ func (filter *ethLogFilter) appendBlockLogs(ctx *tmrpctypes.Context, height int6
 	if err := ctx.Context().Err(); err != nil {
 		return nil, err
 	}
-	results, err := tmrpccore.BlockResults(ctx, &height)
+	results, err := readEthBlockResults(ctx, height)
 	if err != nil {
 		return nil, err
 	}
@@ -306,9 +306,8 @@ func (filter *ethLogFilter) appendBlockLogs(ctx *tmrpctypes.Context, height int6
 			return nil, err
 		}
 	}
-	if block == nil || block.Block == nil || block.Block.Height != height || len(block.BlockID.Hash) != common.HashLength ||
-		len(block.Block.Txs) != len(results.TxsResults) {
-		return nil, fmt.Errorf("block results do not match block %d", height)
+	if err := validateEthLogBlock(height, block, results); err != nil {
+		return nil, err
 	}
 	blockHash := common.BytesToHash(block.BlockID.Hash)
 	var txHash common.Hash
