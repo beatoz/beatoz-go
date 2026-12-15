@@ -11,11 +11,11 @@ func (ctrler *BeatozApp) queryEthCall(req *abcitypes.RequestQuery, response *abc
 		req.Height = ctrler.lastBlockCtx.Height()
 		response.Height = req.Height
 	}
-	limits, govErr := ctrler.govCtrler.GasLimitsAt(req.Height)
-	value, xerr := ctrler.vmCtrler.QueryEth(*req, limits, govErr)
-	response.Value = value
-	if govErr != nil && xerr == govErr {
+	limits, xerr := ctrler.govCtrler.GasLimitsAt(req.Height)
+	if xerr != nil {
 		response.Codespace = ctrlertypes.GovParamsCodespace
+		return xerr
 	}
+	response.Value, xerr = ctrler.vmCtrler.QueryEth(*req, limits)
 	return xerr
 }

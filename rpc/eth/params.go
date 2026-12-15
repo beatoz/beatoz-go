@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	ctrlertypes "github.com/beatoz/beatoz-go/ctrlers/types"
-	"github.com/beatoz/beatoz-go/types/xerrors"
 	gethmath "github.com/ethereum/go-ethereum/common/math"
 	gethrpc "github.com/ethereum/go-ethereum/rpc"
 	tmrpccore "github.com/tendermint/tendermint/rpc/core"
@@ -169,9 +168,6 @@ func ethABCIQuery(ctx *tmrpctypes.Context, path string, data []byte, height int6
 		return nil, err
 	}
 	if resp.Response.Code != 0 {
-		if resp.Response.Codespace == ctrlertypes.GovParamsCodespace && resp.Response.Code == xerrors.ErrCodeOrdinary {
-			return nil, errInvalidGovGasValues
-		}
 		if path == "gov_params" || resp.Response.Codespace == ctrlertypes.GovParamsCodespace {
 			return nil, fmt.Errorf("gov_params at height %d: %s (code %d)", height, resp.Response.Log, resp.Response.Code)
 		}

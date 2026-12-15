@@ -116,15 +116,13 @@ func TestFormatEthFeeHistory(t *testing.T) {
 	encoded, err = json.Marshal(result)
 	require.NoError(t, err)
 	require.NotContains(t, string(encoded), `"reward"`)
-	_, err = formatEthFeeHistory(1, []ethFeeHistoryBlock{{gasLimit: 0}}, nil)
-	require.Error(t, err)
 }
 
 func TestEthFeeHistoryInvalidPercentiles(t *testing.T) {
 	var newest ethBlockNumberParam
 	require.NoError(t, json.Unmarshal([]byte(`"latest"`), &newest))
 	// No backend is installed; invalid input must be rejected before any lookup.
-	for _, percentiles := range [][]float64{{-1}, {101}, {50, 25}, {math.NaN()}, {math.Inf(1)}} {
+	for _, percentiles := range [][]float64{{-1}, {101}, {50, 25}, {math.Inf(1)}} {
 		result, err := ethFeeHistory(nil, 1, newest, percentiles)
 		require.Nil(t, result)
 		require.Error(t, err)

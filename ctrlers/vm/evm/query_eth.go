@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"math/big"
 
-	"github.com/beatoz/beatoz-go/ctrlers/gov"
 	ctrlertypes "github.com/beatoz/beatoz-go/ctrlers/types"
 	"github.com/beatoz/beatoz-go/libs/jsonx"
 	"github.com/beatoz/beatoz-go/types"
@@ -20,27 +19,10 @@ import (
 
 const maxEthReturnData = 1 << 20
 
-func (ctrler *EVMCtrler) QueryEth(req abcitypes.RequestQuery, limits *ctrlertypes.EthGasLimits, govErr xerrors.XError) ([]byte, xerrors.XError) {
-	if govErr != nil && (req.Path != "eth_estimateGas" || req.Height <= 0 || errors.Is(govErr.Cause(), gov.ErrStateUnavailable)) {
-		return nil, govErr
-	}
-	if req.Height <= 0 {
-		return nil, xerrors.ErrQuery.Wrapf("invalid query height: %d", req.Height)
-	}
+func (ctrler *EVMCtrler) QueryEth(req abcitypes.RequestQuery, limits *ctrlertypes.EthGasLimits) ([]byte, xerrors.XError) {
 	call, ok := ctrlertypes.DecodeEthCallRequest(req.Data)
 	if !ok {
-		if govErr != nil {
-			return nil, govErr
-		}
 		return nil, xerrors.From(fmt.Errorf("invalid %s query data length: %d", req.Path, len(req.Data)))
-	}
-	if govErr == nil {
-		if limits == nil {
-			return nil, xerrors.ErrQuery.Wrapf("missing governance parameters at height %d", req.Height)
-		}
-		if limits.BlockGasLimit <= 0 {
-			return nil, xerrors.From(fmt.Errorf("invalid block gas limit: %d", limits.BlockGasLimit))
-		}
 	}
 	value := new(big.Int).SetBytes(call.Value[:])
 	gasLimit := call.Gas
@@ -51,7 +33,7 @@ func (ctrler *EVMCtrler) QueryEth(req abcitypes.RequestQuery, limits *ctrlertype
 		xerr    xerrors.XError
 	)
 	if req.Path == "eth_estimateGas" {
-		gasUsed, execRet, xerr = ctrler.estimateEthRequest(call, value, req.Height, limits, govErr)
+		gasUsed, execRet, xerr = ctrler.estimateEthRequest(call, value, req.Height, limits)
 	} else {
 		blockGasLimit := limits.BlockGasLimit
 		if gasLimit == 0 || gasLimit > uint64(blockGasLimit) {
@@ -83,9 +65,9 @@ func (ctrler *EVMCtrler) QueryEth(req abcitypes.RequestQuery, limits *ctrlertype
 			// A non-revert with this text must retain its ordinary error code.
 			return nil, xerrors.NewOrdinary(vmCallRet.Err)
 		}
-	case req.Path == "eth_call" && len(execRet.ReturnData) > maxEthReturnData:
+	case len(execRet.ReturnData) > maxEthReturnData:
 		vmCallRet.Err = fmt.Sprintf("return data exceeds %d bytes", maxEthReturnData)
-	case req.Path == "eth_call":
+	default:
 		vmCallRet.ReturnData = execRet.ReturnData
 	}
 
@@ -97,7 +79,7 @@ func (ctrler *EVMCtrler) QueryEth(req abcitypes.RequestQuery, limits *ctrlertype
 	return retbz, nil
 }
 
-func (ctrler *EVMCtrler) estimateEthRequest(call *ctrlertypes.EthCallRequest, value *big.Int, height int64, limits *ctrlertypes.EthGasLimits, govErr xerrors.XError) (uint64, *core.ExecutionResult, xerrors.XError) {
+func (ctrler *EVMCtrler) estimateEthRequest(call *ctrlertypes.EthCallRequest, value *big.Int, height int64, limits *ctrlertypes.EthGasLimits) (uint64, *core.ExecutionResult, xerrors.XError) {
 	// Only contract creation can have both a zero To field and data after signer validation.
 	creation := call.To == (common.Address{}) && len(call.Data) != 0
 	var accounts ctrlertypes.IAccountHandler
@@ -106,36 +88,17 @@ func (ctrler *EVMCtrler) estimateEthRequest(call *ctrlertypes.EthCallRequest, va
 	if !creation {
 		accounts, accountErr = ctrler.acctHandler.SimuAcctCtrlerAt(height)
 		if accountErr != nil {
-			accountErr = xerrors.ErrQuery.Wrap(accountErr)
-		} else {
-			receiver, accountErr = ctrler.estimateAccount(accounts, call.To, height)
-			if receiver.Code == nil && len(call.Data) != 0 {
-				return 0, &core.ExecutionResult{Err: xerrors.ErrInvalidAccountType}, nil
-			}
+			return 0, nil, xerrors.ErrQuery.Wrap(accountErr)
 		}
-	}
-	if limits == nil {
-		return 0, nil, govErr
+		receiver, accountErr = ctrler.estimateAccount(accounts, call.To, height)
+		if accountErr != nil {
+			return 0, nil, accountErr
+		}
+		if receiver.Code == nil && len(call.Data) != 0 {
+			return 0, &core.ExecutionResult{Err: xerrors.ErrInvalidAccountType}, nil
+		}
 	}
 	native := receiver != nil && receiver.Code == nil
-	if native || accountErr != nil {
-		if govErr != nil {
-			return 0, nil, govErr
-		}
-		if limits.MissingGasPrice {
-			return 0, nil, xerrors.NewOrdinary("gov_params gas values must be non-negative decimal strings")
-		}
-	}
-	if accountErr != nil {
-		return 0, nil, accountErr
-	}
-	switch {
-	case limits.MinTrxGas == 0:
-		// The governance JSON omits a zero minimum.
-		return 0, nil, xerrors.NewOrdinary("invalid gov_params minTrxGas: unexpected end of JSON input")
-	case limits.MinTrxGas < 0:
-		return 0, nil, xerrors.From(fmt.Errorf("invalid gov_params minTrxGas \"%d\"", limits.MinTrxGas))
-	}
 	minGas := uint64(limits.MinTrxGas)
 	if native && value.Sign() != 0 {
 		sender := receiver
@@ -156,9 +119,6 @@ func (ctrler *EVMCtrler) estimateEthRequest(call *ctrlertypes.EthCallRequest, va
 	}
 	if native {
 		return minGas, &core.ExecutionResult{}, nil
-	}
-	if govErr != nil {
-		return 0, nil, govErr
 	}
 	gas, result, xerr := ctrler.estimateGas(call.From[:], call.To[:], value, call.Data, height, call.BlockTime, call.Gas, limits.BlockGasLimit, call.Coinbase)
 	if xerr == nil && result.Err == nil {
@@ -312,8 +272,7 @@ func (ctrler *EVMCtrler) ethCallVM(parent context.Context, from, to types.Addres
 	var sender common.Address
 	var toAddr *common.Address
 	copy(sender[:], from)
-	if to != nil &&
-		!types.IsZeroAddress(to) {
+	if !types.IsZeroAddress(to) {
 		toAddr = new(common.Address)
 		copy(toAddr[:], to)
 	}

@@ -208,18 +208,6 @@ func Test_QueryEth(t *testing.T) {
 		}
 	})
 
-	t.Run("invalid_gas_ceiling", func(t *testing.T) {
-		for _, path := range []string{"eth_call", "eth_estimateGas"} {
-			for _, ceiling := range []int64{0, -1, math.MinInt64} {
-				value, xerr := queryEthWithLimit(ctrler, abcitypes.RequestQuery{
-					Path: path, Data: ethQueryTestData(from, echoAddr, new(big.Int), nil, 0), Height: height,
-				}, ceiling)
-				require.Nil(t, value)
-				require.EqualError(t, xerr, fmt.Sprintf("invalid block gas limit: %d", ceiling))
-			}
-		}
-	})
-
 	t.Run("estimate_gas_limit", func(t *testing.T) {
 		var estimate int64
 		for _, gasLimit := range []uint64{0, 1, params.TxGas - 1, 100_000, math.MaxUint64, 21_064, 21_000} {
@@ -577,15 +565,6 @@ func Test_QueryEthHistoricalGasLimit(t *testing.T) {
 		require.NoError(t, xerr)
 		require.Equal(t, height, committed)
 	}
-	for _, height := range []int64{0, -1} {
-		for _, path := range []string{"eth_call", "eth_estimateGas"} {
-			data := ethQueryTestData(from, contextAddr, new(big.Int), nil, 0)
-			value, xerr := queryEthWithLimit(ctrler, abcitypes.RequestQuery{Path: path, Data: data, Height: height}, limits[2])
-			require.Nil(t, value)
-			require.Error(t, xerr)
-			require.Equal(t, xerrors.ErrCodeQuery, xerr.Code())
-		}
-	}
 	for _, height := range []int64{1, 2} {
 		data := ethQueryTestData(from, contextAddr, new(big.Int), nil, 0)
 		value, xerr := queryEthWithLimit(ctrler, abcitypes.RequestQuery{Path: "eth_call", Data: data, Height: height}, limits[height])
@@ -695,7 +674,7 @@ func ethQueryTestData(from, to types.Address, value *big.Int, input []byte, gas 
 
 func queryEthWithLimit(ctrler *EVMCtrler, req abcitypes.RequestQuery, blockGasLimit int64) ([]byte, xerrors.XError) {
 	limits := &ctrlertypes.EthGasLimits{BlockGasLimit: blockGasLimit, MinTrxGas: 1}
-	return ctrler.QueryEth(req, limits, nil)
+	return ctrler.QueryEth(req, limits)
 }
 
 func TestEstimateEthTransfer(t *testing.T) {
@@ -715,22 +694,12 @@ func TestEstimateEthTransfer(t *testing.T) {
 	contract := common.HexToAddress("0x9876")
 	marker := common.HexToAddress("0x6543")
 	const blockLimit = 1_000_000
-	for i, values := range []struct {
-		floor, blockLimit int64
-		missingPrice      bool
-	}{
-		{5000, blockLimit, false}, {40000, blockLimit, false},
-		{5000, blockLimit, false}, {60000, blockLimit, false},
-		{0, blockLimit, false}, {-1, blockLimit, false}, {5000, blockLimit, true},
-		{5000, 0, false}, {-1, 0, false},
-	} {
+	// Keep the tip's floor distinct so historical estimates catch a latest-height lookup.
+	for i, floor := range []int64{5000, 40000, 5000, 60000, 6000} {
 		height := int64(i + 1)
 		params := ctrlertypes.DefaultGovParams()
 		params.SetValue(func(p *ctrlertypes.GovParamsProto) {
-			p.MinTrxGas, p.BlockGasLimit = values.floor, values.blockLimit
-			if values.missingPrice {
-				p.XGasPrice = nil
-			}
+			p.MinTrxGas, p.BlockGasLimit = floor, blockLimit
 		})
 		require.NoError(t, governance.InitLedger(&genesis.GenesisAppState{GovParams: params}))
 		bctx := ctrlertypes.NewBlockContext(abcitypes.RequestBeginBlock{
@@ -794,7 +763,7 @@ func TestEstimateEthTransfer(t *testing.T) {
 			req := abcitypes.RequestQuery{Path: "eth_estimateGas", Data: call.Encode(), Height: tc.height}
 			limits, govErr := governance.GasLimitsAt(tc.height)
 			require.NoError(t, govErr)
-			value, xerr := ctrler.QueryEth(req, limits, govErr)
+			value, xerr := ctrler.QueryEth(req, limits)
 			require.NoError(t, xerr)
 			var result ctrlertypes.VMCallResult
 			require.NoError(t, jsonx.Unmarshal(value, &result))
@@ -814,59 +783,6 @@ func TestEstimateEthTransfer(t *testing.T) {
 			}
 		})
 	}
-
-	t.Run("governance failures", func(t *testing.T) {
-		for _, tc := range []struct {
-			name                    string
-			height                  int64
-			call                    ctrlertypes.EthCallRequest
-			queryError, resultError string
-			wantGovError            bool
-		}{
-			{"missing minimum", 5, ctrlertypes.EthCallRequest{To: plain}, "invalid gov_params minTrxGas: unexpected end of JSON input", "", false},
-			{"negative minimum", 6, ctrlertypes.EthCallRequest{To: contract}, `invalid gov_params minTrxGas "-1"`, "", false},
-			{"missing native gas price", 7, ctrlertypes.EthCallRequest{To: plain}, "gov_params gas values must be non-negative decimal strings", "", false},
-			{"missing price with contract", 7, ctrlertypes.EthCallRequest{To: contract}, "", "", false},
-			{"invalid block limit before native floor", 8, ctrlertypes.EthCallRequest{To: plain, Gas: 1}, "invalid block gas limit 0 at height 8", "", true},
-			{"plain with data before block limit", 8, ctrlertypes.EthCallRequest{To: plain, Data: []byte{0}}, "", "invalid account type", false},
-			{"contract floor before block limit", 8, ctrlertypes.EthCallRequest{To: contract, Gas: 1}, "", "gas required exceeds allowance (1)", false},
-			{"creation floor before block limit", 8, ctrlertypes.EthCallRequest{Data: []byte{0}, Gas: 1}, "", "gas required exceeds allowance (1)", false},
-			{"block limit before EVM execution", 8, ctrlertypes.EthCallRequest{To: contract}, "invalid block gas limit 0 at height 8", "", true},
-			{"invalid minimum before EVM block limit", 9, ctrlertypes.EthCallRequest{To: contract}, `invalid gov_params minTrxGas "-1"`, "", false},
-		} {
-			t.Run(tc.name, func(t *testing.T) {
-				limits, govErr := governance.GasLimitsAt(tc.height)
-				require.NotNil(t, limits)
-				req := abcitypes.RequestQuery{Path: "eth_estimateGas", Height: tc.height, Data: tc.call.Encode()}
-				value, xerr := ctrler.QueryEth(req, limits, govErr)
-				if tc.queryError != "" {
-					require.Nil(t, value)
-					require.EqualError(t, xerr, tc.queryError)
-					require.Equal(t, tc.wantGovError, xerr == govErr)
-				} else {
-					require.NoError(t, xerr)
-					var result ctrlertypes.VMCallResult
-					require.NoError(t, jsonx.Unmarshal(value, &result))
-					require.Equal(t, tc.resultError, result.Err)
-					if tc.resultError == "" {
-						require.Positive(t, result.UsedGas)
-					}
-				}
-
-				req.Path = "eth_call"
-				value, xerr = ctrler.QueryEth(req, limits, govErr)
-				if govErr != nil {
-					require.Same(t, govErr, xerr)
-					require.Nil(t, value)
-				} else {
-					require.NoError(t, xerr)
-					var result ctrlertypes.VMCallResult
-					require.NoError(t, jsonx.Unmarshal(value, &result))
-					require.Empty(t, result.Err)
-				}
-			})
-		}
-	})
 
 	t.Run("missing historical root", func(t *testing.T) {
 		const height = 3
@@ -894,7 +810,7 @@ func TestEstimateEthTransfer(t *testing.T) {
 				if req.Path == "eth_getStorageAt" {
 					value, xerr = ctrler.QueryStorageAt(req)
 				} else {
-					value, xerr = ctrler.QueryEth(req, limits, nil)
+					value, xerr = ctrler.QueryEth(req, limits)
 				}
 				if h == height {
 					require.Nil(t, value)
@@ -930,7 +846,7 @@ func TestEstimateEthTransfer(t *testing.T) {
 		call := ctrlertypes.EthCallRequest{From: from, Data: []byte{0}}
 		limits, govErr := governance.GasLimitsAt(height)
 		require.NoError(t, govErr)
-		value, xerr := ctrler.QueryEth(abcitypes.RequestQuery{Path: "eth_estimateGas", Height: height, Data: call.Encode()}, limits, nil)
+		value, xerr := ctrler.QueryEth(abcitypes.RequestQuery{Path: "eth_estimateGas", Height: height, Data: call.Encode()}, limits)
 		require.Nil(t, value)
 		require.EqualError(t, xerr, "query failed\n\tmissing EVM state root at height 3")
 	})

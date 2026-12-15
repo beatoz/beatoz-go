@@ -44,10 +44,14 @@ func TestEthereumQueryBeforeFirstCommit(t *testing.T) {
 	require.Equal(t, common.Hash{}.Bytes(), resp.Value)
 
 	call := ctrlertypes.EthCallRequest{To: storage.Address}
-	for _, path := range []string{"eth_call", "eth_estimateGas"} {
-		resp := app.Query(abcitypes.RequestQuery{Path: path, Data: call.Encode()})
-		require.Equal(t, xerrors.ErrCodeQuery, resp.Code)
-		require.Equal(t, "query failed\n\tinvalid query height: 0", resp.Log)
+	for _, height := range []int64{0, -1} {
+		for _, path := range []string{"eth_call", "eth_estimateGas"} {
+			resp := app.Query(abcitypes.RequestQuery{Path: path, Data: call.Encode(), Height: height})
+			require.Equal(t, xerrors.ErrCodeQuery, resp.Code)
+			require.Equal(t, "query failed\n\tinvalid query height: 0", resp.Log)
+			require.Equal(t, ctrlertypes.GovParamsCodespace, resp.Codespace)
+			require.Nil(t, resp.Value)
+		}
 	}
 }
 
@@ -293,12 +297,7 @@ func TestEthereumEstimateReadErrors(t *testing.T) {
 	require.NoError(t, xerr)
 	requireError(query("gov_params", nil), query("eth_estimateGas", call.Encode()), "gov_params")
 	call.Data = []byte{0}
-	resp := query("eth_estimateGas", call.Encode())
-	require.Equal(t, abcitypes.CodeTypeOK, resp.Code, resp.Log)
-	var result ctrlertypes.VMCallResult
-	require.NoError(t, jsonx.Unmarshal(resp.Value, &result))
-	require.Equal(t, "invalid account type", result.Err)
-	require.Empty(t, resp.Codespace)
+	requireError(query("gov_params", nil), query("eth_estimateGas", call.Encode()), "gov_params")
 }
 
 func TestEthereumEstimateAfterShutdown(t *testing.T) {

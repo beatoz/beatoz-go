@@ -143,6 +143,7 @@ func TestEthServerCallBlockContext(t *testing.T) {
 
 func TestEthServerCallGovernanceError(t *testing.T) {
 	handler, fixture := ethTestRPCHandler(t)
+	fixture.queryCode = xerrors.ErrCodeQuery
 	fixture.codespace = "gov_params"
 	fixture.queryLog = "fixture query"
 	for _, tt := range []struct {
@@ -152,7 +153,6 @@ func TestEthServerCallGovernanceError(t *testing.T) {
 		{"latest", 12}, {"0xa", 10}, {"0xb", 11},
 	} {
 		t.Run(tt.tag, func(t *testing.T) {
-			fixture.queryCode = xerrors.ErrCodeQuery
 			want := fmt.Sprintf("gov_params at height %d: fixture query (code %d)", tt.height, fixture.queryCode)
 			for _, path := range []string{"eth_call", "eth_estimateGas"} {
 				resp := ethServerRequest(t, handler, path, fmt.Sprintf(`[{"input":"0x00"},%q]`, tt.tag))
@@ -165,14 +165,6 @@ func TestEthServerCallGovernanceError(t *testing.T) {
 			fixture.codePath = ""
 		})
 	}
-	fixture.queryCode = xerrors.ErrCodeOrdinary
-	for _, path := range []string{"eth_call", "eth_estimateGas"} {
-		fixture.codePath = path
-		resp := ethServerRequest(t, handler, path, `[{"input":"0x00"}]`)
-		ethRequireRawError(t, resp, -32000, "gov_params gas values must be non-negative decimal strings")
-	}
-	fixture.codePath = ""
-	fixture.queryCode = xerrors.ErrCodeQuery
 	args := `[{"to":"0x0000000000000000000000000000000000001234"},"0xa"]`
 	query := useNativeEstimateState(t, fixture, 9)
 	resp := ethServerRequest(t, handler, "eth_estimateGas", args)

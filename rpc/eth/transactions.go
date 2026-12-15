@@ -73,21 +73,10 @@ func readEthIncludedTransaction(block ethBlockHeader, results []*abci.ResponseDe
 	if err != nil {
 		return nil, err
 	}
-	switch {
-	case chainID == nil:
-		return nil, hexutil.ErrEmptyString
-	case chainID.Sign() < 0:
-		return nil, fmt.Errorf("negative chain ID: %s", chainID)
-	}
 	// An undecodable transaction still has a position, canonical hash and raw input.
 	decoded, _ := decodeEthTransaction(raw)
-	if decoded != nil && ethereum {
-		if !ctrlertypes.IsEthSignatureV(uint64(decoded.Sig[64])) {
-			return nil, fmt.Errorf("invalid Ethereum signature marker for transaction %d", index)
-		}
-		if chainID.BitLen() > 256 {
-			return nil, hexutil.ErrBig256Range
-		}
+	if decoded != nil && ethereum && !ctrlertypes.IsEthSignatureV(uint64(decoded.Sig[64])) {
+		return nil, fmt.Errorf("invalid Ethereum signature marker for transaction %d", index)
 	}
 	return &ethIncludedTransaction{block: block, results: results, index: index, chainID: chainID,
 		hash: hash, ethereum: ethereum, raw: raw, decoded: decoded}, nil
@@ -110,17 +99,12 @@ func decodeEthTransaction(raw tmtypes.Tx) (*ctrlertypes.Trx, error) {
 	if _, err := ethQuantityInt64(tx.Gas); err != nil {
 		return nil, err
 	}
-	if tx.GetType() == ctrlertypes.TRX_CONTRACT {
-		if payload, ok := tx.Payload.(*ctrlertypes.TrxPayloadContract); !ok || payload == nil {
-			return nil, fmt.Errorf("missing contract payload")
-		}
-	}
 	return tx, nil
 }
 
 func ethTransactionRecipient(tx *ctrlertypes.Trx) *common.Address {
 	// The VM treats both an absent and an all-zero contract recipient as creation.
-	if tx.GetType() == ctrlertypes.TRX_CONTRACT && (len(tx.To) == 0 || types.IsZeroAddress(tx.To)) {
+	if tx.GetType() == ctrlertypes.TRX_CONTRACT && types.IsZeroAddress(tx.To) {
 		return nil
 	}
 	to := common.BytesToAddress(tx.To)

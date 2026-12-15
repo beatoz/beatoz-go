@@ -9,7 +9,6 @@ import (
 
 	ctrlertypes "github.com/beatoz/beatoz-go/ctrlers/types"
 	"github.com/ethereum/go-ethereum/common"
-	"github.com/ethereum/go-ethereum/common/hexutil"
 	ethtypes "github.com/ethereum/go-ethereum/core/types"
 	"github.com/holiman/uint256"
 	"github.com/tendermint/tendermint/mempool"
@@ -31,9 +30,6 @@ func ethSendRawTransaction(ctx *tmrpctypes.Context, data []byte) (common.Hash, e
 	chainID, err := ethChainID(ctx)
 	if err != nil {
 		return common.Hash{}, err
-	}
-	if chainID.BitLen() > 256 {
-		return common.Hash{}, hexutil.ErrBig256Range
 	}
 	haveChainID := decoded.ChainId()
 	if haveChainID.BitLen() > 256 {

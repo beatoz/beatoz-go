@@ -46,14 +46,14 @@ func (q *callOutputQuery) QuerySync(req abci.RequestQuery) (*abci.ResponseQuery,
 		return q.ethRPCFixture.QuerySync(req)
 	}
 	q.queries = append(q.queries, req)
-	value, err := q.ctrler.QueryEth(req, q.limits, q.govErr)
+	if q.govErr != nil {
+		q.valueSize = 0
+		return &abci.ResponseQuery{Code: q.govErr.Code(), Log: q.govErr.Error(), Codespace: ctrlertypes.GovParamsCodespace}, nil
+	}
+	value, err := q.ctrler.QueryEth(req, q.limits)
 	q.valueSize = len(value)
 	if err != nil {
-		resp := &abci.ResponseQuery{Code: err.Code(), Log: err.Error()}
-		if err == q.govErr {
-			resp.Codespace = "gov_params"
-		}
-		return resp, nil
+		return &abci.ResponseQuery{Code: err.Code(), Log: err.Error()}, nil
 	}
 	return &abci.ResponseQuery{Value: value}, nil
 }

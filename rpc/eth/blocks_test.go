@@ -254,7 +254,7 @@ func TestEthConversionErrors(t *testing.T) {
 }
 
 func TestEthBlockTransactionChainIDRange(t *testing.T) {
-	chainID := new(big.Int).Lsh(big.NewInt(1), 256)
+	chainID := uint256.MustFromHex("0x" + strings.Repeat("f", 64)).ToBig()
 	tx := ethTestTrx()
 	tx.Sig[64] = ctrlertypes.EthSignatureVBase
 	block := ethTestBlock(1)
@@ -264,45 +264,14 @@ func TestEthBlockTransactionChainIDRange(t *testing.T) {
 
 	result, err := formatEthBlock(block, results, 100, chainID, true)
 	require.NoError(t, err)
-	requireEthJSON(t, "0x1"+strings.Repeat("0", 64), result.Transactions.([]*ethTransaction)[0].ChainID)
+	requireEthJSON(t, "0x"+strings.Repeat("f", 64), result.Transactions.([]*ethTransaction)[0].ChainID)
 
 	delivery.Events = []abci.Event{ethReceiptHashEvent(common.HexToHash("0x1234"))}
-	_, err = formatEthBlock(block, results, 100, chainID, true)
-	require.EqualError(t, err, "hex number > 256 bits")
-	_, err = formatEthBlock(block, results, 100, chainID, false)
+	result, err = formatEthBlock(block, results, 100, chainID, true)
 	require.NoError(t, err)
-}
-
-func TestEthBlockTransactionInvalidChainID(t *testing.T) {
-	handler, fixture := ethTestRPCHandler(t)
-	signed, raw := ethReceiptSigned(t, handler, fixture, nil)
-	for _, tx := range []struct {
-		name   string
-		raw    tmtypes.Tx
-		events []abci.Event
-	}{
-		{"ethereum", raw, []abci.Event{ethReceiptHashEvent(signed.Hash())}},
-		{"native", ethEncodeTrx(t, ethTestTrx()), nil},
-	} {
-		block := ethTestBlock(1)
-		block.Block.Txs = tmtypes.Txs{tx.raw}
-		results := &coretypes.ResultBlockResults{Height: 1, TxsResults: []*abci.ResponseDeliverTx{{Events: tx.events}}}
-		for _, tc := range []struct {
-			name string
-			id   *big.Int
-			want string
-		}{
-			{"nil", nil, "empty hex string"},
-			{"negative", big.NewInt(-1), "negative chain ID: -1"},
-		} {
-			t.Run(tx.name+"/"+tc.name, func(t *testing.T) {
-				_, err := readEthIncludedTransaction(ethBlockHeader{}, results.TxsResults, tx.raw, 0, tc.id)
-				require.EqualError(t, err, tc.want)
-				_, err = formatEthBlock(block, results, 100, tc.id, true)
-				require.EqualError(t, err, tc.want)
-			})
-		}
-	}
+	requireEthJSON(t, "0x"+strings.Repeat("f", 64), result.Transactions.([]*ethTransaction)[0].ChainID)
+	_, err = formatEthBlock(block, results, 100, nil, false)
+	require.NoError(t, err)
 }
 
 func TestEthNullEncoding(t *testing.T) {

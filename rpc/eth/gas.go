@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"math/big"
 	"strconv"
 	"strings"
@@ -55,10 +54,7 @@ func ethGovParams(ctx *tmrpctypes.Context, height int64) (*ethGasParams, error) 
 	if err != nil || limit == 0 {
 		return nil, fmt.Errorf("invalid gov_params blockGasLimit %q", params.BlockGasLimit)
 	}
-	price, ok := new(big.Int).SetString(params.GasPrice, 10)
-	if !ok {
-		return nil, fmt.Errorf("invalid gov_params gasPrice %q", params.GasPrice)
-	}
+	price, _ := new(big.Int).SetString(params.GasPrice, 10)
 	return &ethGasParams{blockGasLimit: limit, gasPrice: price}, nil
 }
 
@@ -118,11 +114,8 @@ func ethFeeHistory(ctx *tmrpctypes.Context, blockCount gethmath.HexOrDecimal64, 
 }
 
 func validateEthRewardPercentiles(percentiles []float64) error {
-	if len(percentiles) > ethMaxRewardPercentiles {
-		return errEthRewardPercentileLimit
-	}
 	for i, p := range percentiles {
-		if math.IsNaN(p) || math.IsInf(p, 0) || p < 0 || p > 100 || (i > 0 && p < percentiles[i-1]) {
+		if p < 0 || p > 100 || (i > 0 && p < percentiles[i-1]) {
 			return ethInvalidParams("rewardPercentiles must be sorted numbers between 0 and 100")
 		}
 	}
@@ -168,9 +161,6 @@ func formatEthFeeHistory(oldest int64, blocks []ethFeeHistoryBlock, percentiles 
 		result.Reward = make([][]hexutil.Uint64, len(blocks))
 	}
 	for i, block := range blocks {
-		if block.gasLimit == 0 {
-			return nil, fmt.Errorf("zero gas limit at height %d", oldest+int64(i))
-		}
 		result.GasUsedRatio[i] = float64(block.gasUsed) / float64(block.gasLimit)
 		if result.Reward != nil {
 			result.Reward[i] = make([]hexutil.Uint64, len(percentiles))

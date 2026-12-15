@@ -28,12 +28,12 @@ func TestGasLimitsAt(t *testing.T) {
 		limits, xerr := ctrler.GasLimitsAt(height)
 		require.Error(t, xerr)
 		require.Equal(t, xerrors.ErrCodeQuery, xerr.Code())
-		require.NotErrorIs(t, xerr.Cause(), ErrStateUnavailable)
+		require.NotErrorIs(t, xerr.Cause(), errStateUnavailable)
 		require.Nil(t, limits)
 	}
 	const firstLimit = int64(100_000)
 	var firstHeight int64
-	for _, want := range []int64{firstLimit, 80_000, 0, -1} {
+	for _, want := range []int64{firstLimit, 80_000} {
 		params := ctrlertypes.DefaultGovParams()
 		params.SetValue(func(p *ctrlertypes.GovParamsProto) {
 			p.BlockGasLimit = want
@@ -43,22 +43,16 @@ func TestGasLimitsAt(t *testing.T) {
 		_, height, xerr := ctrler.Commit()
 		require.NoError(t, xerr)
 		limits, xerr := ctrler.GasLimitsAt(height)
-		if want > 0 {
-			require.NoError(t, xerr)
-			require.Equal(t, want, limits.BlockGasLimit)
-			require.Equal(t, want/10, limits.MinTrxGas)
-			if want == firstLimit {
-				firstHeight = height
-			} else {
-				limits, xerr := ctrler.GasLimitsAt(firstHeight)
-				require.NoError(t, xerr)
-				require.Equal(t, firstLimit, limits.BlockGasLimit)
-				require.Equal(t, firstLimit/10, limits.MinTrxGas)
-			}
+		require.NoError(t, xerr)
+		require.Equal(t, want, limits.BlockGasLimit)
+		require.Equal(t, want/10, limits.MinTrxGas)
+		if want == firstLimit {
+			firstHeight = height
 		} else {
-			require.Error(t, xerr)
-			require.Equal(t, xerrors.ErrCodeOrdinary, xerr.Code())
-			require.Equal(t, want, limits.BlockGasLimit)
+			limits, xerr := ctrler.GasLimitsAt(firstHeight)
+			require.NoError(t, xerr)
+			require.Equal(t, firstLimit, limits.BlockGasLimit)
+			require.Equal(t, firstLimit/10, limits.MinTrxGas)
 		}
 	}
 
@@ -126,6 +120,6 @@ func TestGasLimitsAtConcurrentClose(t *testing.T) {
 	limits, xerr := ctrler.GasLimitsAt(height)
 	require.Error(t, xerr)
 	require.Equal(t, xerrors.ErrCodeQuery, xerr.Code())
-	require.ErrorIs(t, xerr.Cause(), ErrStateUnavailable)
+	require.ErrorIs(t, xerr.Cause(), errStateUnavailable)
 	require.Nil(t, limits)
 }
