@@ -2,11 +2,9 @@ package eth
 
 import (
 	"context"
-	"encoding/hex"
 	"fmt"
-	"strconv"
-	"strings"
 
+	ctrlertypes "github.com/beatoz/beatoz-go/ctrlers/types"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	ethtypes "github.com/ethereum/go-ethereum/core/types"
@@ -104,11 +102,11 @@ func ethVisitBlockLogs(ctx context.Context, height int64, txs []*abci.ResponseDe
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			if !ethIsLogEvent(event) {
+			if !ctrlertypes.IsEVMLogEvent(event) {
 				continue
 			}
 			if i >= firstTx {
-				log, err := ethParseLog(event)
+				log, err := ctrlertypes.DecodeEVMLogEvent(event)
 				if err != nil {
 					return fmt.Errorf("invalid evm event for transaction %d: %w", i, err)
 				}
@@ -121,58 +119,4 @@ func ethVisitBlockLogs(ctx context.Context, height int64, txs []*abci.ResponseDe
 		}
 	}
 	return ctx.Err()
-}
-
-func ethIsLogEvent(event abci.Event) bool {
-	// A creation without logs emits only a contractAddress deployment marker.
-	// Real logs always also include blockNumber and removed attributes.
-	return event.Type == "evm" && !(len(event.Attributes) == 1 && string(event.Attributes[0].Key) == "contractAddress")
-}
-
-func ethParseLog(event abci.Event) (*ethtypes.Log, error) {
-	log := &ethtypes.Log{Topics: make([]common.Hash, 0)}
-	topics := make(map[int]common.Hash)
-	var addressSeen, dataSeen bool
-	for _, attr := range event.Attributes {
-		key, value := string(attr.Key), string(attr.Value)
-		switch {
-		case key == "contractAddress":
-			decoded, err := hex.DecodeString(value)
-			if err != nil || len(decoded) != common.AddressLength || addressSeen {
-				return nil, fmt.Errorf("invalid or duplicate contractAddress")
-			}
-			log.Address, addressSeen = common.BytesToAddress(decoded), true
-		case key == "data":
-			decoded, err := hex.DecodeString(value)
-			if err != nil || dataSeen {
-				return nil, fmt.Errorf("invalid or duplicate data")
-			}
-			log.Data, dataSeen = decoded, true
-		case strings.HasPrefix(key, "topic."):
-			suffix := strings.TrimPrefix(key, "topic.")
-			index, err := strconv.Atoi(suffix)
-			if err != nil || index < 0 || strconv.Itoa(index) != suffix {
-				return nil, fmt.Errorf("invalid topic index %q", suffix)
-			}
-			decoded, err := hex.DecodeString(value)
-			if err != nil || len(decoded) != common.HashLength {
-				return nil, fmt.Errorf("invalid topic.%d", index)
-			}
-			if _, exists := topics[index]; exists {
-				return nil, fmt.Errorf("duplicate topic.%d", index)
-			}
-			topics[index] = common.BytesToHash(decoded)
-		}
-	}
-	if !addressSeen {
-		return nil, fmt.Errorf("missing contractAddress")
-	}
-	for i := 0; i < len(topics); i++ {
-		topic, ok := topics[i]
-		if !ok {
-			return nil, fmt.Errorf("missing topic.%d", i)
-		}
-		log.Topics = append(log.Topics, topic)
-	}
-	return log, nil
 }

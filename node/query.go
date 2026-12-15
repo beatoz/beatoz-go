@@ -4,7 +4,6 @@ import (
 	"encoding/binary"
 	"fmt"
 
-	ctrlertypes "github.com/beatoz/beatoz-go/ctrlers/types"
 	"github.com/beatoz/beatoz-go/libs/jsonx"
 	rtypes "github.com/beatoz/beatoz-go/types"
 	"github.com/beatoz/beatoz-go/types/bytes"
@@ -94,22 +93,9 @@ func (ctrler *BeatozApp) Query(req abcitypes.RequestQuery) abcitypes.ResponseQue
 	case "vm_call", "vm_estimate_gas":
 		response.Value, xerr = ctrler.vmCtrler.Query(req)
 	case "eth_call", "eth_estimateGas":
-		const maxLoggedDataLen = 256
-		if req.Height < 0 {
-			req.Height = ctrler.lastBlockCtx.Height()
-			response.Height = req.Height
-		}
-		limits, govErr := ctrler.govCtrler.GasLimitsAt(req.Height)
-		response.Value, xerr = ctrler.vmCtrler.QueryEth(req, limits, govErr)
-		if govErr != nil && xerr == govErr {
-			response.Codespace = ctrlertypes.GovParamsCodespace
-		}
-		if xerr != nil && len(req.Data) > maxLoggedDataLen {
-			req.Data = req.Data[:maxLoggedDataLen]
-		}
+		xerr = ctrler.queryEthCall(&req, &response)
 	case "eth_getStorageAt":
 		response.Value, xerr = ctrler.vmCtrler.QueryStorageAt(req)
-		req.Data = req.Data[:min(len(req.Data), 256)]
 	case "upgrade_reserved", "upgrade_completed":
 		response.Value, xerr = ctrler.upgradeCtrler.Query(req)
 	case "txn":
@@ -123,6 +109,11 @@ func (ctrler *BeatozApp) Query(req abcitypes.RequestQuery) abcitypes.ResponseQue
 	}
 
 	if xerr != nil {
+		switch req.Path {
+		case "eth_call", "eth_estimateGas", "eth_getStorageAt":
+			const maxLoggedDataLen = 256
+			req.Data = req.Data[:min(len(req.Data), maxLoggedDataLen)]
+		}
 		ctrler.logger.Error("BeatozApp - Query returns error", "error", xerr, "request", req)
 		response.Code = xerr.Code()
 		response.Log = xerr.Error()

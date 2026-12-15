@@ -11,6 +11,7 @@ import (
 	tmrpctypes "github.com/tendermint/tendermint/rpc/jsonrpc/types"
 )
 
+// Deprecated: Use the Ethereum JSON-RPC server (rpc/eth). This handler returns "0x0" for an empty chain ID.
 func EthChainId(ctx *tmrpctypes.Context) (string, error) {
 	if resp, err := tmrpccore.ABCIQuery(ctx, "chain_id", nil, 0, false); err != nil {
 		return "", err
@@ -19,6 +20,7 @@ func EthChainId(ctx *tmrpctypes.Context) (string, error) {
 	}
 }
 
+// Deprecated: Use the Ethereum JSON-RPC server (rpc/eth). This handler returns the height as a decimal string.
 func EthGetBlockNumber(ctx *tmrpctypes.Context) (string, error) {
 	if resp, err := tmrpccore.ABCIQuery(ctx, "block_height", nil, 0, false); err != nil {
 		return "", err
@@ -29,6 +31,7 @@ func EthGetBlockNumber(ctx *tmrpctypes.Context) (string, error) {
 
 var ethAddrReg = regexp.MustCompile(`^0x(?i)[a-f0-9]$`)
 
+// Deprecated: Use the Ethereum JSON-RPC server (rpc/eth). A number of the form 0x followed by one hex digit fails to parse. All other inputs select the latest Tendermint ResultBlock.
 func EthGetBlockByNumber(ctx *tmrpctypes.Context, number string, txDetail bool) (*coretypes.ResultBlock, error) {
 	ptrHeight := new(int64)
 	*ptrHeight = int64(0) // latest block
