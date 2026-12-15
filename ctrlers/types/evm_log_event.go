@@ -11,16 +11,17 @@ import (
 	abci "github.com/tendermint/tendermint/abci/types"
 )
 
+// These constants define the ABCI event type and attribute keys for EVM logs.
 const (
-	logEventType       = "evm"
-	contractAddressKey = "contractAddress"
-	logDataKey         = "data"
-	topicKeyPrefix     = "topic."
+	EVMLogEventType          = "evm"
+	EVMLogContractAddressKey = "contractAddress"
+	EVMLogDataKey            = "data"
+	EVMLogTopicKeyPrefix     = "topic."
 )
 
 // IsEVMLogEvent excludes the deployment marker emitted by a creation without logs.
 func IsEVMLogEvent(event abci.Event) bool {
-	return event.Type == logEventType && !(len(event.Attributes) == 1 && string(event.Attributes[0].Key) == contractAddressKey)
+	return event.Type == EVMLogEventType && !(len(event.Attributes) == 1 && string(event.Attributes[0].Key) == EVMLogContractAddressKey)
 }
 
 // DecodeEVMLogEvent assumes IsEVMLogEvent accepted the event. A lone
@@ -32,20 +33,20 @@ func DecodeEVMLogEvent(event abci.Event) (*ethtypes.Log, error) {
 	for _, attr := range event.Attributes {
 		key, value := string(attr.Key), string(attr.Value)
 		switch {
-		case key == contractAddressKey:
+		case key == EVMLogContractAddressKey:
 			decoded, err := hex.DecodeString(value)
 			if err != nil || len(decoded) != common.AddressLength || addressSeen {
 				return nil, fmt.Errorf("invalid or duplicate contractAddress")
 			}
 			log.Address, addressSeen = common.BytesToAddress(decoded), true
-		case key == logDataKey:
+		case key == EVMLogDataKey:
 			decoded, err := hex.DecodeString(value)
 			if err != nil || dataSeen {
 				return nil, fmt.Errorf("invalid or duplicate data")
 			}
 			log.Data, dataSeen = decoded, true
-		case strings.HasPrefix(key, topicKeyPrefix):
-			suffix := strings.TrimPrefix(key, topicKeyPrefix)
+		case strings.HasPrefix(key, EVMLogTopicKeyPrefix):
+			suffix := strings.TrimPrefix(key, EVMLogTopicKeyPrefix)
 			index, err := strconv.Atoi(suffix)
 			if err != nil || index < 0 || strconv.Itoa(index) != suffix {
 				return nil, fmt.Errorf("invalid topic index %q", suffix)
