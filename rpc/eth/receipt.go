@@ -85,8 +85,8 @@ func ethAddLogToBloom(bloom *ethtypes.Bloom, log *ethtypes.Log) {
 	}
 }
 
-// ethVisitBlockLogs numbers committed logs in delivery order. A receipt counts
-// earlier transactions for logIndex but only decodes events from firstTx onward.
+// Logs from earlier transactions advance the block-wide index so a single receipt
+// gets the correct logIndex values even though decoding starts at firstTx.
 func ethVisitBlockLogs(ctx context.Context, height int64, txs []*abci.ResponseDeliverTx, firstTx int, visit func(*ethtypes.Log) error) error {
 	var index uint
 	for i, tx := range txs {

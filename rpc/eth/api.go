@@ -166,12 +166,12 @@ func (*web3API) Sha3(input hexutil.Bytes) common.Hash {
 
 func newEthRPCServer() (*gethrpc.Server, error) {
 	server := gethrpc.NewServer()
-	// Bound batch work and response memory; a standalone geth server has no limits by default.
+	// go-ethereum rpc leaves batches unlimited by default, so cap batch work and response memory here.
 	server.SetBatchLimits(batchItemLimit, batchResponseSizeLimit)
 	server.SetHTTPBodyLimit(httpBodyLimit)
 	for _, service := range []struct {
 		name string
-		api  interface{}
+		api  any
 	}{
 		{"eth", &ethAPI{}},
 		{"net", &netAPI{}},

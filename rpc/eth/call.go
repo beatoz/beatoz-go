@@ -15,11 +15,6 @@ import (
 	tmrpctypes "github.com/tendermint/tendermint/rpc/jsonrpc/types"
 )
 
-const (
-	maxEthRevertReason    = 1024
-	ethRevertDataTooLarge = "execution reverted: revert data exceeds 16384 bytes"
-)
-
 type ethCallArgs struct {
 	From                 *common.Address `json:"from"`
 	To                   *common.Address `json:"to"`
@@ -46,7 +41,7 @@ func (args ethCallArgs) queryRequest() (*ctrlertypes.EthCallRequest, error) {
 	if args.Gas != nil {
 		req.Gas = uint64(*args.Gas)
 	}
-	// Fee fields are decoded for compatibility; BEATOZ queries execute at zero gas price.
+	// Queries execute at zero gas price regardless of the supplied fee fields.
 	if args.Data != nil && args.Input != nil && !bytes.Equal(*args.Data, *args.Input) {
 		return nil, ethInvalidParams("both \"data\" and \"input\" are set and not equal")
 	}
@@ -101,12 +96,12 @@ func ethQueryVM(ctx *tmrpctypes.Context, path string, req *ctrlertypes.EthCallRe
 		return nil, err
 	}
 	// QueryEth supplies the diagnostic in vmErr when it omits oversized revert data.
-	if result.Err == ethRevertDataTooLarge {
+	if result.Err == ctrlertypes.EthRevertDataLimitMessage {
 		return nil, &ethRPCError{code: 3, message: result.Err}
 	}
 	if result.Err == vm.ErrExecutionReverted.Error() {
 		message := result.Err
-		if reason, err := abi.UnpackRevert(result.ReturnData); err == nil && len(reason) <= maxEthRevertReason {
+		if reason, err := abi.UnpackRevert(result.ReturnData); err == nil && len(reason) <= ctrlertypes.MaxEthRevertReasonBytes {
 			message += ": " + reason
 		}
 		return nil, &ethRPCError{code: 3, message: message, data: hexutil.Bytes(result.ReturnData)}

@@ -222,7 +222,6 @@ func TestEthBoundedParamDiagnostics(t *testing.T) {
 		require.Equal(t, -32602, response.Error.Code)
 		require.Equal(t, tt.message, response.Error.Message)
 	}
-	// Long counts with leading zeroes still have a valid uint64 value.
 	for _, prefix := range []string{"", "0x"} {
 		response := ethServerRequest(t, handler, "eth_feeHistory", `["`+prefix+strings.Repeat("0", 400)+`1","latest"]`)
 		require.Nil(t, response.Error)

@@ -25,7 +25,6 @@ import (
 	tmproto "github.com/tendermint/tendermint/proto/tendermint/types"
 )
 
-// A fixed-output precompile lets the HTTP and ABCI paths run with known EVM results.
 type fixedCallOutput struct {
 	data []byte
 	err  error

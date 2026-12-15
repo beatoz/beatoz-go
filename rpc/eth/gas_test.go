@@ -5,12 +5,29 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"strconv"
 	"testing"
 
+	ctrlertypes "github.com/beatoz/beatoz-go/ctrlers/types"
+	"github.com/beatoz/beatoz-go/libs/jsonx"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/stretchr/testify/require"
 	coretypes "github.com/tendermint/tendermint/rpc/core/types"
 )
+
+func TestEthGovGasFields(t *testing.T) {
+	params := ctrlertypes.DefaultGovParams()
+	data, err := jsonx.Marshal(params)
+	require.NoError(t, err)
+	var fields struct {
+		ethGovGasFields
+		MinTrxGas string `json:"minTrxGas"`
+	}
+	require.NoError(t, json.Unmarshal(data, &fields))
+	require.Equal(t, strconv.FormatInt(params.BlockGasLimit(), 10), fields.BlockGasLimit)
+	require.Equal(t, params.GasPrice().Dec(), fields.GasPrice)
+	require.Equal(t, strconv.FormatInt(params.MinTrxGas(), 10), fields.MinTrxGas)
+}
 
 func TestParseEthGasParams(t *testing.T) {
 	_, f := ethTestRPCHandler(t)

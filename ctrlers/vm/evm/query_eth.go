@@ -18,13 +18,7 @@ import (
 	abcitypes "github.com/tendermint/tendermint/abci/types"
 )
 
-const (
-	maxEthRevertData   = 16 << 10
-	maxEthReturnData   = 1 << 20
-	maxEthErrorMessage = 1024
-)
-
-var ethRevertDataTooLarge = fmt.Sprintf("%s: revert data exceeds %d bytes", vm.ErrExecutionReverted, maxEthRevertData)
+const maxEthReturnData = 1 << 20
 
 func (ctrler *EVMCtrler) QueryEth(req abcitypes.RequestQuery, limits *ctrlertypes.EthGasLimits, govErr xerrors.XError) ([]byte, xerrors.XError) {
 	if govErr != nil && (req.Path != "eth_estimateGas" || req.Height <= 0 || errors.Is(govErr.Cause(), gov.ErrStateUnavailable)) {
@@ -76,17 +70,17 @@ func (ctrler *EVMCtrler) QueryEth(req abcitypes.RequestQuery, limits *ctrlertype
 		UsedGas: int64(gasUsed),
 	}
 	switch {
-	case execRet.Err == vm.ErrExecutionReverted && len(execRet.ReturnData) > maxEthRevertData:
-		vmCallRet.Err = ethRevertDataTooLarge
+	case execRet.Err == vm.ErrExecutionReverted && len(execRet.ReturnData) > ctrlertypes.MaxEthRevertDataBytes:
+		vmCallRet.Err = ctrlertypes.EthRevertDataLimitMessage
 	case execRet.Err == vm.ErrExecutionReverted:
 		vmCallRet.Err = execRet.Err.Error()
 		vmCallRet.ReturnData = execRet.ReturnData
 	case execRet.Err != nil:
 		vmCallRet.Err = execRet.Err.Error()
-		if len(vmCallRet.Err) > maxEthErrorMessage {
-			vmCallRet.Err = fmt.Sprintf("evm error message exceeds %d bytes", maxEthErrorMessage)
-		} else if vmCallRet.Err == ethRevertDataTooLarge {
-			// Preserve an ordinary error with the reserved text through the ABCI error path.
+		if len(vmCallRet.Err) > ctrlertypes.MaxEthVMErrorMessageBytes {
+			vmCallRet.Err = fmt.Sprintf("evm error message exceeds %d bytes", ctrlertypes.MaxEthVMErrorMessageBytes)
+		} else if vmCallRet.Err == ctrlertypes.EthRevertDataLimitMessage {
+			// A non-revert with this text must retain its ordinary error code.
 			return nil, xerrors.NewOrdinary(vmCallRet.Err)
 		}
 	case req.Path == "eth_call" && len(execRet.ReturnData) > maxEthReturnData:
@@ -257,7 +251,7 @@ func (ctrler *EVMCtrler) estimateGas(from, to types.Address, value *big.Int, dat
 	peakGas := result.UsedGas + result.RefundedGas
 	lo := peakGas - 1
 
-	// Include refunds and the 63/64 forwarding rule, as in geth's gas estimator.
+	// Include refunds and the 63/64 gas forwarding rule.
 	// Divide before multiplying to avoid overflow for very large block gas limits.
 	optimisticGas := peakGas + params.CallStipend
 	optimisticGas = optimisticGas/63*64 + optimisticGas%63*64/63
@@ -304,7 +298,6 @@ func (ctrler *EVMCtrler) ethCallVM(parent context.Context, from, to types.Addres
 		return nil, xerrors.ErrQuery.Wrap(err)
 	}
 
-	// Get the stateDB at block<height> and the `stateDBWrapper` that has account ledger(acctCtrler)
 	state, xerr := ctrler.ethStateAt(height)
 	if xerr != nil {
 		return nil, xerr

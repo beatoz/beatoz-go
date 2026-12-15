@@ -155,20 +155,24 @@ func (in *ethIncludedTransaction) transaction() *ethTransaction {
 	return result
 }
 
+// Index reads can panic on database errors.
+// Limit recovery to index calls so panics from other stores still propagate.
+func ethIndexCall[T any](operation string, call func() (*T, error)) (result *T, err error) {
+	defer func() {
+		if failure := recover(); failure != nil {
+			err = fmt.Errorf("transaction index %s failed: %v", operation, failure)
+		}
+	}()
+	return call()
+}
+
 func ethLookupTransaction(ctx *tmrpctypes.Context, hash common.Hash) (*ethIncludedTransaction, error) {
 	page, perPage := 1, 1
 	// The core sorts by height and index before pagination.
 	query := fmt.Sprintf("tx.%s='%s'", ctrlertypes.EthHashAttributeKey, ctrlertypes.EthHashIndexValue(hash[:]))
-	// The index's database reads can panic on store errors instead of returning them.
-	// Keep recovery scoped to the two index calls.
-	search, err := func() (result *coretypes.ResultTxSearch, err error) {
-		defer func() {
-			if failure := recover(); failure != nil {
-				result, err = nil, fmt.Errorf("transaction index search failed: %v", failure)
-			}
-		}()
+	search, err := ethIndexCall("search", func() (*coretypes.ResultTxSearch, error) {
 		return tmrpccore.TxSearch(ctx, query, false, &page, &perPage, "asc")
-	}()
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -183,14 +187,9 @@ func ethLookupTransaction(ctx *tmrpctypes.Context, hash common.Hash) (*ethInclud
 			return nil, fmt.Errorf("transaction search result does not match requested hash")
 		}
 	} else {
-		indexed, err = func() (result *coretypes.ResultTx, err error) {
-			defer func() {
-				if failure := recover(); failure != nil {
-					result, err = nil, fmt.Errorf("transaction index lookup failed: %v", failure)
-				}
-			}()
+		indexed, err = ethIndexCall("lookup", func() (*coretypes.ResultTx, error) {
 			return tmrpccore.Tx(ctx, hash[:], false)
-		}()
+		})
 		if err != nil {
 			// This fork has no typed not-found error; match its complete message only.
 			if err.Error() == fmt.Sprintf("tx (%X) not found", hash[:]) {

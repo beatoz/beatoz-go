@@ -32,7 +32,8 @@ import (
 )
 
 func TestEthRevertDataLimitMessage(t *testing.T) {
-	require.Equal(t, "execution reverted: revert data exceeds 16384 bytes", ethRevertDataTooLarge)
+	require.Equal(t, "execution reverted: revert data exceeds 16384 bytes", ctrlertypes.EthRevertDataLimitMessage)
+	require.Equal(t, fmt.Sprintf("%s: revert data exceeds %d bytes", vm.ErrExecutionReverted, ctrlertypes.MaxEthRevertDataBytes), ctrlertypes.EthRevertDataLimitMessage)
 }
 
 func Test_QueryEth(t *testing.T) {
@@ -85,7 +86,7 @@ func Test_QueryEth(t *testing.T) {
 	ctrler.stateDBWrapper.SetBalance(fundedFrom.Array20(), uint256.NewInt(5))
 	storageSlot, storageValue := common.HexToHash("0x1"), common.HexToHash("0xab")
 	ctrler.stateDBWrapper.SetState(echoAddr.Array20(), storageSlot, storageValue)
-	// Deploy the existing ERC20 fixture; transferring its full supply clears the sender's balance slot.
+	// Transferring the full supply clears the sender's balance slot.
 	constructor, err := abiERC20Contract.Pack("", "QueryToken", "QT")
 	require.NoError(t, err)
 	deployment := append(append([]byte{}, erc20BuildInfo.Bytecode...), constructor...)
@@ -103,7 +104,6 @@ func Test_QueryEth(t *testing.T) {
 	require.NoError(t, xerr)
 
 	input := []byte{0x01, 0x02, 0x03, 0x04}
-	// Dispatch compatibility cases through the same legacy/Ethereum split as the node.
 	query := func(req abcitypes.RequestQuery, limit int64) ([]byte, xerrors.XError) {
 		if req.Path == "eth_call" || req.Path == "eth_estimateGas" {
 			return queryEthWithLimit(ctrler, req, limit)
@@ -448,7 +448,6 @@ func Test_QueryEth(t *testing.T) {
 			require.NoError(t, xerr)
 			require.ErrorIs(t, result.Err, core.ErrIntrinsicGas)
 		}
-		// Oversized creation code produces a transition error even with sufficient gas and zero value.
 		input := make([]byte, params.MaxInitCodeSize+1)
 		for _, path := range []string{"vm_call", "vm_estimate_gas", "eth_call", "eth_estimateGas"} {
 			for _, amount := range []*big.Int{new(big.Int), big.NewInt(1)} {

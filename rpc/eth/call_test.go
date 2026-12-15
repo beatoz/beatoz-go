@@ -128,7 +128,6 @@ func TestEthServerCallBlockContext(t *testing.T) {
 			require.Equal(t, []byte{0xaa, 0xbb}, query.Data[108:])
 		}
 	}
-	// Match the block formatter's padding and truncation as well as normal addresses.
 	for _, tt := range []struct{ proposer, want []byte }{
 		{nil, make([]byte, 20)},
 		{[]byte{0xab, 0xcd}, append(make([]byte, 18), 0xab, 0xcd)},

@@ -95,7 +95,7 @@ func TestFormatEthBlockEmpty(t *testing.T) {
 		require.NoError(t, err)
 		encoded, err := json.Marshal(result)
 		require.NoError(t, err)
-		want := map[string]interface{}{
+		want := map[string]any{
 			"number": "0x1", "hash": "0x" + strings.Repeat("aa", 32), "parentHash": zeroHash,
 			"nonce": "0x0000000000000000", "sha3Uncles": "0x1dcc4de8dec75d7aab85b567b6ccd41ad312451b948a7413f0a142fd40d49347",
 			"logsBloom": "0x" + strings.Repeat("00", 256), "transactionsRoot": ethtypes.EmptyTxsHash.Hex(),
@@ -108,7 +108,6 @@ func TestFormatEthBlockEmpty(t *testing.T) {
 		require.NoError(t, err)
 		require.JSONEq(t, string(wantJSON), string(encoded))
 		require.NotContains(t, string(encoded), "baseFeePerGas")
-		// The actual route returns RawMessage, including its interface-valued transactions.
 		raw := json.RawMessage(encoded)
 		tmEncoded, err := tmjson.Marshal(&raw)
 		require.NoError(t, err)
@@ -203,7 +202,6 @@ func TestFormatEthTransactionCreationAndSignature(t *testing.T) {
 			require.Contains(t, string(encoded), `"to":null`)
 		}
 	}
-	// A transfer to the zero address is still a transfer.
 	tx := ethTestTrx()
 	tx.To = make([]byte, 20)
 	tx.Amount = new(uint256.Int).SetAllOne()

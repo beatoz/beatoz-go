@@ -127,7 +127,6 @@ func ethTransactionAt(ctx *tmrpctypes.Context, block *coretypes.ResultBlock, res
 
 func ethBlockResponse(ctx *tmrpctypes.Context, block *coretypes.ResultBlock, txDetails bool) (json.RawMessage, error) {
 	if block == nil || block.Block == nil {
-		// A RawMessage preserves a JSON null result.
 		return json.RawMessage("null"), nil
 	}
 	height := block.Block.Height
@@ -197,7 +196,7 @@ func formatEthBlock(block *coretypes.ResultBlock, results *coretypes.ResultBlock
 		return nil
 	})
 	if err != nil {
-		// Deliberately fail on an undecodable evm event because skipping it would make the bloom claim its log is absent.
+		// Skipping a malformed event would produce a false negative in the bloom.
 		return nil, err
 	}
 	pb, err := b.ToProto()

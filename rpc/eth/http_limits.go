@@ -41,7 +41,7 @@ func newEthRPCHandler(corsOrigins []string) (http.Handler, error) {
 				http.Error(w, "unable to read request body", http.StatusBadRequest)
 				return
 			}
-			// Geth handles fixed-length read errors after any complete JSON prefix.
+			// A complete JSON value can precede a fixed-length body read error.
 			replay = io.MultiReader(replay, ethBodyReadError{err})
 		}
 		mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))

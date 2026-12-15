@@ -6,6 +6,19 @@ import (
 	"github.com/ethereum/go-ethereum/common"
 )
 
+const (
+	// GovParamsCodespace identifies ABCI errors from governance parameter queries.
+	GovParamsCodespace = "gov_params"
+	// MaxEthRevertDataBytes bounds the raw revert data returned by an Ethereum query.
+	MaxEthRevertDataBytes = 16 << 10
+	// MaxEthRevertReasonBytes bounds the decoded revert reason included in an RPC error.
+	MaxEthRevertReasonBytes = 1024
+	// MaxEthVMErrorMessageBytes bounds the VM error text returned by an Ethereum query.
+	MaxEthVMErrorMessageBytes = 1024
+	// EthRevertDataLimitMessage identifies a revert whose data exceeded the query limit.
+	EthRevertDataLimitMessage = "execution reverted: revert data exceeds 16384 bytes"
+)
+
 // EthCallRequest is the ABCI payload for eth_call and eth_estimateGas.
 type EthCallRequest struct {
 	From, To  common.Address

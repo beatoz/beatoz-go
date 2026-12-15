@@ -31,15 +31,18 @@ type ethGasParams struct {
 	gasPrice      *big.Int
 }
 
+// A named struct would change the JSON type errors returned by the RPC.
+type ethGovGasFields = struct {
+	BlockGasLimit string `json:"blockGasLimit"`
+	GasPrice      string `json:"gasPrice"`
+}
+
 func ethGovParams(ctx *tmrpctypes.Context, height int64) (*ethGasParams, error) {
 	value, err := ethABCIQuery(ctx, "gov_params", nil, height)
 	if err != nil {
 		return nil, err
 	}
-	var params struct {
-		BlockGasLimit string `json:"blockGasLimit"`
-		GasPrice      string `json:"gasPrice"`
-	}
+	var params ethGovGasFields
 	if err := json.Unmarshal(value, &params); err != nil {
 		return nil, fmt.Errorf("invalid gov_params: %w", err)
 	}

@@ -212,8 +212,7 @@ func Test_EthRPC_NativeCoexistence(t *testing.T) {
 }
 
 func Test_EthRPC_BlockReachesFollower(t *testing.T) {
-	// Peer 0 validates and the process-wide RPC environment points to peer 2. Check peer 1's store.
-	// A separate manual measurement covers cross-process RPC propagation.
+	// Peer 1's block store is independent of both the validator and the RPC backend.
 	client := ethClient(t, peers[2])
 	from := fundedEthAccount(t)
 	to := newEthAccount(t).address

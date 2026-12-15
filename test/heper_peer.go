@@ -166,10 +166,9 @@ func (peer *PeerMock) EthRPCURL() string {
 }
 
 func (peer *PeerMock) Stop() {
+	var ethErr error
 	if peer.ethServer != nil {
-		if err := peer.ethServer.Shutdown(); err != nil {
-			panic(fmt.Errorf("unable to stop Ethereum RPC: %w", err))
-		}
+		ethErr = peer.ethServer.Shutdown()
 	}
 	if peer.nd.IsRunning() {
 		if err := peer.nd.ProxyApp().Stop(); err != nil {
@@ -178,6 +177,9 @@ func (peer *PeerMock) Stop() {
 		if err := peer.nd.Stop(); err != nil {
 			panic(fmt.Errorf("unable to stop the beatoz node: %v", err))
 		}
+	}
+	if ethErr != nil {
+		panic(fmt.Errorf("unable to stop Ethereum RPC: %w", ethErr))
 	}
 }
 

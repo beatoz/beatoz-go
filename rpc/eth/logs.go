@@ -191,7 +191,7 @@ func ethLogInitialHeight(ctx *tmrpctypes.Context) (int64, error) {
 	if err == nil {
 		return 0, errors.New("genesis initial height unavailable")
 	}
-	// Large genesis documents are cached in chunks. The first chunk has initial_height before validators and app_state.
+	// The first genesis chunk contains initial_height before validators and app_state.
 	chunk, err := tmrpccore.GenesisChunked(ctx, 0)
 	if err != nil {
 		return 0, err
@@ -259,7 +259,7 @@ func (filter *ethLogFilter) blockRange(ctx *tmrpctypes.Context) (int64, int64, e
 		from = start.height(earliest, latest)
 	}
 	to := end.height(earliest, latest)
-	// Check the requested span before clipping a future end to the committed head.
+	// Both endpoints and future heights count toward the requested span.
 	if to-from >= ethMaxLogBlocks {
 		return 0, 0, errEthLogBlockLimit
 	}

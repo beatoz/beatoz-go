@@ -60,7 +60,7 @@ type requestString struct {
 }
 
 func (field *requestString) UnmarshalJSON(data []byte) error {
-	// Geth decodes into a string. Null and wrong-type duplicates leave it intact.
+	// A duplicate non-string field must preserve the previous string value.
 	if !bytes.HasPrefix(data, []byte{'"'}) {
 		return nil
 	}
@@ -127,8 +127,8 @@ func batchRequestLimits(body []byte) (json.RawMessage, string) {
 	return nil, ""
 }
 
-// Geth reads the first complete JSON value. Unmarshal directly from the body
-// on the usual path so the decoder doesn't buffer another copy of large params.
+// Decoding the body in place avoids buffering a second copy of large params.
+// Only the first complete JSON value is served, so check that prefix even with trailing garbage.
 func requestLimits(body []byte) (json.RawMessage, string) {
 	body = bytes.TrimLeft(body, " \t\r\n")
 	if bytes.HasPrefix(body, []byte{'['}) {

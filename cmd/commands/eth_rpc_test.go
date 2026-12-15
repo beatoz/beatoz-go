@@ -142,7 +142,7 @@ func TestServeEthRPCLogsFailure(t *testing.T) {
 
 	lines := strings.Split(strings.TrimSpace(output.String()), "\n")
 	require.Len(t, lines, 2)
-	require.JSONEq(t, `{"level":"info","_msg":"eth rpc: listening on 127.0.0.1:8545"}`, lines[0])
+	require.JSONEq(t, `{"level":"info","_msg":"Starting Ethereum RPC","address":"127.0.0.1:8545"}`, lines[0])
 	require.JSONEq(t, `{"level":"error","_msg":"Ethereum RPC server stopped unexpectedly","address":"127.0.0.1:8545","error":"accept failed"}`, lines[1])
 }
 

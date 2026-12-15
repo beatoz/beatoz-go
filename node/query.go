@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"fmt"
 
+	ctrlertypes "github.com/beatoz/beatoz-go/ctrlers/types"
 	"github.com/beatoz/beatoz-go/libs/jsonx"
 	rtypes "github.com/beatoz/beatoz-go/types"
 	"github.com/beatoz/beatoz-go/types/bytes"
@@ -101,7 +102,7 @@ func (ctrler *BeatozApp) Query(req abcitypes.RequestQuery) abcitypes.ResponseQue
 		limits, govErr := ctrler.govCtrler.GasLimitsAt(req.Height)
 		response.Value, xerr = ctrler.vmCtrler.QueryEth(req, limits, govErr)
 		if govErr != nil && xerr == govErr {
-			response.Codespace = "gov_params"
+			response.Codespace = ctrlertypes.GovParamsCodespace
 		}
 		if xerr != nil && len(req.Data) > maxLoggedDataLen {
 			req.Data = req.Data[:maxLoggedDataLen]

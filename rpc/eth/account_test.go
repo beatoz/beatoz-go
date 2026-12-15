@@ -64,7 +64,6 @@ func TestEthServerQueryHeightsAndErrors(t *testing.T) {
 		{"eth_estimateGas", `{"input":"0x00"}`, "eth_estimateGas"},
 	} {
 		t.Run(tt.method, func(t *testing.T) {
-			// These methods belong only to the standalone Ethereum server.
 			require.NotContains(t, tmrpccore.Routes, tt.method)
 			for _, tag := range []struct {
 				suffix string

@@ -22,7 +22,7 @@ type ethRPCServer interface {
 }
 
 func serveEthRPC(server ethRPCServer, logger log.Logger) {
-	logger.Info("eth rpc: listening on " + server.Addr().String())
+	logger.Info("Starting Ethereum RPC", "address", server.Addr())
 	if err := server.Serve(); err != nil {
 		logger.Error("Ethereum RPC server stopped unexpectedly", "address", server.Addr(), "error", err)
 	}

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	ctrlertypes "github.com/beatoz/beatoz-go/ctrlers/types"
 	"github.com/beatoz/beatoz-go/types/xerrors"
 	gethmath "github.com/ethereum/go-ethereum/common/math"
 	gethrpc "github.com/ethereum/go-ethereum/rpc"
@@ -20,11 +21,10 @@ func (count *ethFeeHistoryBlockCount) UnmarshalJSON(data []byte) error {
 	if len(data) <= errorValueLimit {
 		return (*gethmath.HexOrDecimal64)(count).UnmarshalJSON(data)
 	}
-	// Geth accepts arbitrarily many leading zeroes and quotes the entire input on error.
-	// Parse the same literal without constructing that diagnostic.
+	// Long runs of leading zeroes are valid, but error messages must stay bounded.
 	var input string
 	if json.Unmarshal(data, &input) == nil && len(input) == len(data)-2 {
-		// HexOrDecimal64 accepts only literal digits, without JSON escapes.
+		// JSON escapes are invalid even when they decode to digits.
 		if n, ok := gethmath.ParseUint64(input); ok {
 			*count = ethFeeHistoryBlockCount(n)
 			return nil
@@ -41,8 +41,7 @@ func boundedNumberError(err error) error {
 	return err
 }
 
-// go-ethereum decodes both the earliest tag and numeric zero to zero.
-// This chain has no block 0, so the tag must be remembered.
+// Numeric zero has no header, so preserve the spelling of the earliest tag.
 type ethBlockNumberParam struct {
 	gethrpc.BlockNumber
 	earliest bool
@@ -97,7 +96,6 @@ func (block *ethBlockNumberOrHashParam) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// Storage keys require a hex prefix and allow an odd number of hex digits.
 func parseEthStorageSlot(s string) ([]byte, error) {
 	if !strings.HasPrefix(s, "0x") && !strings.HasPrefix(s, "0X") {
 		return nil, ethInvalidParams("storage slot must be a 0x-prefixed hex string")
@@ -171,10 +169,10 @@ func ethABCIQuery(ctx *tmrpctypes.Context, path string, data []byte, height int6
 		return nil, err
 	}
 	if resp.Response.Code != 0 {
-		if resp.Response.Codespace == "gov_params" && resp.Response.Code == xerrors.ErrCodeOrdinary {
+		if resp.Response.Codespace == ctrlertypes.GovParamsCodespace && resp.Response.Code == xerrors.ErrCodeOrdinary {
 			return nil, errInvalidGovGasValues
 		}
-		if path == "gov_params" || resp.Response.Codespace == "gov_params" {
+		if path == "gov_params" || resp.Response.Codespace == ctrlertypes.GovParamsCodespace {
 			return nil, fmt.Errorf("gov_params at height %d: %s (code %d)", height, resp.Response.Log, resp.Response.Code)
 		}
 		if resp.Response.Log != "" {
