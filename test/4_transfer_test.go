@@ -205,8 +205,8 @@ func TestTransfer_BulkCommit(t *testing.T) {
 
 		//fmt.Println("TestBulkTransfer", "account", acctObj.w.Address(), "nonce", acctObj.w.GetNonce(), "balance", acctObj.w.GetBalance().Dec())
 
-		sentTxsCnt += acctObj.sentTxsCnt
-		retTxsCnt += acctObj.retTxsCnt
+		sentTxsCnt += acctObj.getSentTxsCnt()
+		retTxsCnt += acctObj.getRetTxsCnt()
 	}
 
 	fmt.Printf("TestTransfer_BulkCommit - senders: %d, sent txs: %d, result txs: %d\n", len(senderAcctObjs), sentTxsCnt, retTxsCnt)
@@ -266,7 +266,7 @@ func TestTransfer_BulkSync(t *testing.T) {
 		}
 		require.NotNil(t, senderObj)
 		require.Equal(t, senderObj.getAddrOfTxHash(txHash), senderObj.w.Address())
-		senderObj.retTxsCnt++
+		senderObj.addRetTxsCnt()
 
 		wg.Done()
 	})
@@ -290,8 +290,8 @@ func TestTransfer_BulkSync(t *testing.T) {
 				sumRetTxs := 0
 				var txHashes []bytes.HexBytes
 				for _, sender := range senderAcctObjs {
-					sumSentTxs += sender.sentTxsCnt
-					sumRetTxs += sender.retTxsCnt
+					sumSentTxs += sender.getSentTxsCnt()
+					sumRetTxs += sender.getRetTxsCnt()
 					txHashes = append(txHashes, sender.GetTxHashes()...)
 				}
 				fmt.Println("monitoring: num_txs", len(txHashes), "sent", sumSentTxs, "event", sumRetTxs)
@@ -315,8 +315,8 @@ func TestTransfer_BulkSync(t *testing.T) {
 	sumRetTxs := 0
 	var txHashes []bytes.HexBytes
 	for _, sender := range senderAcctObjs {
-		sumSentTxs += sender.sentTxsCnt
-		sumRetTxs += sender.retTxsCnt
+		sumSentTxs += sender.getSentTxsCnt()
+		sumRetTxs += sender.getRetTxsCnt()
 		txHashes = append(txHashes, sender.GetTxHashes()...)
 	}
 	fmt.Println("TestTransfer_BulkSync - monitored: num_txs", len(txHashes), "sent", sumSentTxs, "event", sumRetTxs)
@@ -392,6 +392,8 @@ func TestTransfer_WrongAddr(t *testing.T) {
 }
 
 func bulkTransferSync(t *testing.T, wg *sync.WaitGroup, senderAcctObj *acctObj, receivers []*acctObj, cnt int) {
+	defer wg.Done()
+
 	mtx.Lock()
 	peer := randPeer()
 	_bzweb3 := web3.NewBeatozWeb3(web3.NewHttpProvider(peer.RPCURL))
@@ -401,8 +403,8 @@ func bulkTransferSync(t *testing.T, wg *sync.WaitGroup, senderAcctObj *acctObj, 
 	} else {
 		peerConns[peer.PeerIdx] = 1
 	}
-	mtx.Unlock()
 	peerInfo := fmt.Sprintf("peerIdx: %v, conns: %v", peer.PeerIdx, peerConns[peer.PeerIdx])
+	mtx.Unlock()
 
 	w := senderAcctObj.w
 	require.NoError(t, w.Unlock(defaultRpcNode.Pass))
@@ -448,15 +450,15 @@ func bulkTransferSync(t *testing.T, wg *sync.WaitGroup, senderAcctObj *acctObj, 
 		senderAcctObj.addSpentGas(baseFee)
 		senderAcctObj.subExpectedBalance(needAmt)
 		senderAcctObj.addExpectedNonce()
-		senderAcctObj.sentTxsCnt++
+		senderAcctObj.addSentTxsCnt()
 
 		w.AddNonce()
 	}
-
-	wg.Done()
 }
 
 func bulkTransferCommit(t *testing.T, wg *sync.WaitGroup, senderAcctObj *acctObj, receivers []*acctObj, cnt int) {
+	defer wg.Done()
+
 	w := senderAcctObj.w
 	require.NoError(t, w.Unlock(defaultRpcNode.Pass))
 
@@ -469,8 +471,8 @@ func bulkTransferCommit(t *testing.T, wg *sync.WaitGroup, senderAcctObj *acctObj
 	} else {
 		peerConns[peer.PeerIdx] = 1
 	}
-	mtx.Unlock()
 	peerInfo := fmt.Sprintf("peerIdx: %v, conns: %v", peer.PeerIdx, peerConns[peer.PeerIdx])
+	mtx.Unlock()
 
 	maxAmt := new(uint256.Int).Div(senderAcctObj.originBalance, uint256.NewInt(uint64(cnt)))
 	maxAmt = new(uint256.Int).Sub(maxAmt, baseFee)
@@ -499,11 +501,9 @@ func bulkTransferCommit(t *testing.T, wg *sync.WaitGroup, senderAcctObj *acctObj
 		senderAcctObj.addSpentGas(baseFee)
 		senderAcctObj.subExpectedBalance(needAmt)
 		senderAcctObj.addExpectedNonce()
-		senderAcctObj.sentTxsCnt++
+		senderAcctObj.addSentTxsCnt()
 
 		w.AddNonce()
 	}
 	//fmt.Println(senderAcctObj.w.Address(), "sent", senderAcctObj.sentTxsCnt, "ret", senderAcctObj.retTxsCnt)
-
-	wg.Done()
 }

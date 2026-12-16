@@ -574,8 +574,10 @@ func TestPoC5(t *testing.T) {
 
 	// first tx - evm tx
 	wg := sync.WaitGroup{}
+	mtx := sync.Mutex{}
 	wg.Add(1)
 	go func() {
+		defer wg.Done()
 		w0.AddNonce()
 		txhash, err := contract.ExecAsync("transferAsset", []interface{}{targetWallet.Address().Array20()}, w0, w0.GetNonce(), bigGas, defGasPrice, uint256.NewInt(123), bzweb3)
 		require.NoError(t, err)
@@ -584,16 +586,18 @@ func TestPoC5(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, xerrors.ErrCodeSuccess, retTx.TxResult.Code, retTx.TxResult.Log)
 
+		mtx.Lock()
 		_ = expectedTargetWalletBalance.Add(expectedTargetWalletBalance, uint256.NewInt(123))
-		wg.Done()
+		gasSum += uint64(retTx.TxResult.GasUsed)
+		mtx.Unlock()
 
 		fmt.Println("tx0", retTx.Hash, "height", retTx.Height, "index", retTx.Index, "transfer(contract) used gas", retTx.TxResult.GasUsed)
-		gasSum += uint64(retTx.TxResult.GasUsed)
 	}()
 
 	// second tx - beatoz account tx
 	wg.Add(1)
 	go func() {
+		defer wg.Done()
 		time.Sleep(10 * time.Millisecond) // tx order 2
 		retAsync, err := w1.TransferAsync(targetWallet.Address(), defGas, defGasPrice, uint256.NewInt(123), bzweb3)
 		require.NoError(t, err)
@@ -602,16 +606,18 @@ func TestPoC5(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, xerrors.ErrCodeSuccess, retTx.TxResult.Code, retTx.TxResult.Log)
 
+		mtx.Lock()
 		_ = expectedTargetWalletBalance.Add(expectedTargetWalletBalance, uint256.NewInt(123))
-		wg.Done()
+		gasSum += uint64(retTx.TxResult.GasUsed)
+		mtx.Unlock()
 
 		fmt.Println("tx1", retTx.Hash, "height", retTx.Height, "index", retTx.Index, "transfer used gas", retTx.TxResult.GasUsed)
-		gasSum += uint64(retTx.TxResult.GasUsed)
 	}()
 
 	// third tx - evm tx (revert)
 	wg.Add(1)
 	go func() {
+		defer wg.Done()
 		time.Sleep(20 * time.Millisecond) // tx order 2
 		txhash, err := contract.ExecAsync("callRevert", nil, w2, w2.GetNonce(), bigGas, defGasPrice, uint256.NewInt(0), bzweb3)
 		require.NoError(t, err)
@@ -620,10 +626,11 @@ func TestPoC5(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, xerrors.ErrCodeDeliverTx, retTx.TxResult.Code, retTx.TxResult.Log)
 
-		wg.Done()
+		mtx.Lock()
+		gasSum += uint64(retTx.TxResult.GasUsed)
+		mtx.Unlock()
 
 		fmt.Println("tx2", retTx.Hash, "height", retTx.Height, "index", retTx.Index, "callRevert used gas", retTx.TxResult.GasUsed)
-		gasSum += uint64(retTx.TxResult.GasUsed)
 	}()
 
 	wg.Wait()
