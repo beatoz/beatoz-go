@@ -21,8 +21,9 @@ import (
 
 func newForkTestBeatozApp(t *testing.T, chainID string, wallets []*web3.Wallet) (*BeatozApp, *beatozLocalClient, func()) {
 	appState := genesis.GenesisAppState{
-		AssetHolders: make([]*genesis.GenesisAssetHolder, len(wallets)),
-		GovParams:    types.DefaultGovParams(),
+		AssetHolders:   make([]*genesis.GenesisAssetHolder, len(wallets)),
+		GovParams:      types.DefaultGovParams(),
+		InitBinVersion: UpgradeName,
 	}
 	for i, w := range wallets {
 		appState.AssetHolders[i] = &genesis.GenesisAssetHolder{
@@ -86,6 +87,9 @@ func Test_BTIP64_UpgradeLedgerCommit(t *testing.T) {
 		{name: "after_btip64", chainID: "1234", activated: true, code: abcitypes.CodeTypeOK},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			if !test.activated && UpgradeName != "" {
+				t.Skip("a binary with an upgrade name cannot run before BTIP64")
+			}
 			wallets := []*web3.Wallet{makeTestWallet(1)}
 			app, client, cleanup := newForkTestBeatozApp(t, test.chainID, wallets)
 			defer cleanup()

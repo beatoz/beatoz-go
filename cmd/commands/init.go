@@ -12,6 +12,7 @@ import (
 	"github.com/beatoz/beatoz-go/ctrlers/types"
 	"github.com/beatoz/beatoz-go/genesis"
 	"github.com/beatoz/beatoz-go/libs"
+	"github.com/beatoz/beatoz-go/node"
 	btztypes "github.com/beatoz/beatoz-go/types"
 	acrypto "github.com/beatoz/beatoz-go/types/crypto"
 	"github.com/holiman/uint256"
@@ -286,8 +287,9 @@ func InitFilesWith(
 		govParams.GetValues().XMaxTotalSupply = btztypes.ToGrans(params.MaxTotalSupply).Bytes()
 
 		appState := &genesis.GenesisAppState{
-			AssetHolders: holders,
-			GovParams:    govParams,
+			AssetHolders:   holders,
+			GovParams:      govParams,
+			InitBinVersion: node.UpgradeName,
 		}
 
 		//

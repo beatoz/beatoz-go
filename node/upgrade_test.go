@@ -54,7 +54,7 @@ func Test_UpgradeHaltAndRestart(t *testing.T) {
 	})
 
 	t.Run("old_binary", func(t *testing.T) {
-		app = restartTestBeatozApp(t, app, "", nil)
+		app = restartTestBeatozApp(t, app, UpgradeName, nil)
 		app.Info(abcitypes.RequestInfo{})
 		app.Start()
 		require.ErrorContains(t, recoverPanicError(func() {
