@@ -12,21 +12,28 @@ import (
 // local proxy uses a mutex on an in-proc app
 
 type beatozLocalClientCreator struct {
-	mtx *tmsync.Mutex
-	app abcitypes.Application
+	mtx      *tmsync.Mutex
+	queryMtx *tmsync.Mutex
+	app      abcitypes.Application
 }
 
 // NewLocalClientCreator returns a ClientCreator for the given app,
 // which will be running locally.
 func NewBeatozLocalClientCreator(app abcitypes.Application) tmproxy.ClientCreator {
 	return &beatozLocalClientCreator{
-		mtx: new(tmsync.Mutex),
-		app: app,
+		mtx:      new(tmsync.Mutex),
+		queryMtx: new(tmsync.Mutex),
+		app:      app,
 	}
 }
 
 func (l *beatozLocalClientCreator) NewABCIClient() (abcicli.Client, error) {
-	client := NewBeatozLocalClient(l.mtx, l.app)
+	mtx := l.mtx
+	if l.queryMtx != nil {
+		mtx, l.queryMtx = l.queryMtx, nil
+	}
+
+	client := NewBeatozLocalClient(mtx, l.app)
 	l.app.(*BeatozApp).SetLocalClient(client)
 	return client, nil
 }

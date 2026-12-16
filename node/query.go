@@ -13,6 +13,9 @@ import (
 )
 
 func (ctrler *BeatozApp) Query(req abcitypes.RequestQuery) abcitypes.ResponseQuery {
+	ctrler.queryGate.RLock()
+	defer ctrler.queryGate.RUnlock()
+
 	if req.Height == 0 {
 		// last block height
 		req.Height = ctrler.lastBlockCtx.Height()
