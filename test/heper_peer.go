@@ -117,7 +117,7 @@ func (peer *PeerMock) Init(valCnt int) error {
 	})
 }
 
-func (peer *PeerMock) Start() error {
+func (peer *PeerMock) Create() error {
 	var err error
 
 	logger := tmlog.NewNopLogger()
@@ -133,16 +133,20 @@ func (peer *PeerMock) Start() error {
 	peer.Config.RPC.MaxSubscriptionsPerClient = 100
 	peer.Config.RPC.SubscriptionBufferSize = 10000
 	//peer.Config.Mempool.Version = "v1"
+	peer.Config.FastSyncMode = false
 
 	peer.nd, err = node.NewBeatozNode(peer.Config, peer.Pass, logger)
 	if err != nil {
 		return fmt.Errorf("failed to create beatoz: %w", err)
 	}
+	return nil
+}
 
-	err = peer.nd.Start()
-	if err != nil {
+func (peer *PeerMock) Start() error {
+	if err := peer.nd.Start(); err != nil {
 		return fmt.Errorf("failed to start beatoz: %w", err)
 	}
+	var err error
 	peer.ethServer, err = rpc.PrepareEthRPC(peer.nd, peer.Config.EthRPC)
 	if err != nil {
 		peer.Stop()
@@ -233,12 +237,18 @@ func runPeers(n int) {
 			_peer.SetPersistentPeer(prevPeer)
 		}
 
+		if err := _peer.Create(); err != nil {
+			panic(err)
+		}
+		peers = append(peers, _peer)
+	}
+
+	for i, _peer := range peers {
 		if err := _peer.Start(); err != nil {
 			panic(err)
 		}
 
 		fmt.Printf("peer_%d: p2p(%s) root(%s)\n", i, _peer.Config.P2P.ListenAddress, _peer.Config.RootDir)
-		peers = append(peers, _peer)
 
 		time.Sleep(time.Second)
 	}

@@ -93,8 +93,18 @@ func Test_UpgradeApply_Release(t *testing.T) {
 	runUpgrade(t, releaseBinary, name)
 }
 
+func Test_UpgradeGenesis(t *testing.T) {
+	config := initNode(t, upgradeName)
+
+	newNode := startNode(t, testBinary, config)
+	waitRPC(t)
+	bzweb3 := btzweb3.NewBeatozWeb3(btzweb3.NewHttpProvider("http://localhost:36677"))
+	waitHeight(t, bzweb3, 3)
+	stopNode(t, newNode)
+}
+
 func runUpgrade(t *testing.T, newBinary, name string) *btzweb3.BeatozWeb3 {
-	config := initNode(t)
+	config := initNode(t, "")
 
 	oldNode := startNode(t, oldBinary, config)
 	waitRPC(t)
@@ -173,7 +183,7 @@ func releaseUpgradeName(t *testing.T) string {
 		for _, spec := range genDecl.Specs {
 			valueSpec := spec.(*ast.ValueSpec)
 			for i, ident := range valueSpec.Names {
-				if ident.Name != "upgradeName" {
+				if ident.Name != "UpgradeName" {
 					continue
 				}
 				name, err := strconv.Unquote(valueSpec.Values[i].(*ast.BasicLit).Value)
@@ -182,7 +192,7 @@ func releaseUpgradeName(t *testing.T) string {
 			}
 		}
 	}
-	require.FailNow(t, "upgradeName is not found in node/upgrade.go")
+	require.FailNow(t, "UpgradeName is not found in node/upgrade.go")
 	return ""
 }
 
@@ -222,7 +232,7 @@ func buildBinary(output string, args ...string) error {
 	return cmd.Run()
 }
 
-func initNode(t *testing.T) *cfg.Config {
+func initNode(t *testing.T, initBinVersion string) *cfg.Config {
 	config := cfg.DefaultConfig("0x1234")
 	config.LogLevel = "*:error"
 	config.P2P.ListenAddress = "tcp://127.0.0.1:46676"
@@ -245,6 +255,7 @@ func initNode(t *testing.T) *cfg.Config {
 		appState.GovParams.GetValues().MinVotingPeriodBlocks = votePeriod
 		appState.GovParams.GetValues().LazyApplyingBlocks = lazyBlocks
 		appState.GovParams.GetValues().MinUpgradeDelayBlocks = minDelayBlocks
+		appState.InitBinVersion = initBinVersion
 		genDoc.AppState, _ = jsonx.Marshal(appState)
 	}))
 	require.NoError(t, cfg.WriteConfigFile(filepath.Join(config.RootDir, "config", "config.toml"), config))
