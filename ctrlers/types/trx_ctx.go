@@ -133,6 +133,17 @@ func (ctx *TrxContext) IsHandledByEVM() bool {
 	return b
 }
 
+// LastEventOfType returns the last event of the given type, or nil if none exists.
+// The returned pointer points into ctx.Events and may become stale after an append to the slice.
+func (ctx *TrxContext) LastEventOfType(typ string) *abcitypes.Event {
+	for i := len(ctx.Events) - 1; i >= 0; i-- {
+		if ctx.Events[i].Type == typ {
+			return &ctx.Events[i]
+		}
+	}
+	return nil
+}
+
 func (ctx *TrxContext) EventRoot() (*merkle.MerkleTree, []byte) {
 	if types.IsBTIP48(ctx.ChainID(), ctx.Height()) {
 		return ctx.eventRootBTIP48()

@@ -12,10 +12,12 @@ import (
 	cfg "github.com/beatoz/beatoz-go/cmd/config"
 	"github.com/beatoz/beatoz-go/libs"
 	"github.com/beatoz/beatoz-go/node"
+	"github.com/beatoz/beatoz-go/rpc"
 	"github.com/beatoz/beatoz-go/types/crypto"
 	"github.com/beatoz/sfeeder/client"
 	"github.com/spf13/cobra"
 	"github.com/tendermint/tendermint/libs/log"
+	tmnode "github.com/tendermint/tendermint/node"
 	tmp2p "github.com/tendermint/tendermint/p2p"
 	"github.com/tendermint/tendermint/types"
 )
@@ -67,6 +69,7 @@ func AddNodeFlags(cmd *cobra.Command) {
 	// provider flags
 	cmd.Flags().String("rpc.laddr", rootConfig.RPC.ListenAddress, "RPC listen address. Port required")
 	cmd.Flags().StringSlice("rpc.cors_allowed_origins", rootConfig.RPC.CORSAllowedOrigins, "")
+	addEthRPCFlags(cmd)
 	cmd.Flags().String(
 		"rpc.grpc_laddr",
 		rootConfig.RPC.GRPCListenAddress,
@@ -107,6 +110,9 @@ func NewRunNodeCmd(nodeProvider node.Provider) *cobra.Command {
 		Aliases: []string{"run"},
 		Short:   "Run the beatoz",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := rootConfig.EthRPC.NormalizeAndValidate(); err != nil {
+				return err
+			}
 			if err := checkGenesisHash(rootConfig); err != nil {
 				return err
 			}
@@ -160,19 +166,25 @@ func NewRunNodeCmd(nodeProvider node.Provider) *cobra.Command {
 				return fmt.Errorf("failed to start beatoz: %w", err)
 			}
 
+			ethServer, err := rpc.PrepareEthRPC(n, rootConfig.EthRPC)
+			if err != nil {
+				stopNode(n, logger)
+				return fmt.Errorf("failed to start Ethereum RPC: %w", err)
+			}
+
 			logger.Info("Started beatoz", "nodeInfo", n.Switch().NodeInfo())
 
 			// Stop upon receiving SIGTERM or CTRL-C.
 			trapSignal(logger, func() {
+				stopEthRPC(ethServer, logger)
 				if n.IsRunning() {
-					if err := n.ProxyApp().Stop(); err != nil {
-						logger.Error("unable to stop the beatoz proxy app", "error", err)
-					}
-					if err := n.Stop(); err != nil {
-						logger.Error("unable to stop the beatoz node", "error", err)
-					}
+					stopNode(n, logger)
 				}
 			})
+
+			if ethServer != nil {
+				go serveEthRPC(ethServer, logger)
+			}
 
 			// Run forever.
 			select {}
@@ -181,6 +193,15 @@ func NewRunNodeCmd(nodeProvider node.Provider) *cobra.Command {
 
 	AddNodeFlags(cmd)
 	return cmd
+}
+
+func stopNode(n *tmnode.Node, logger log.Logger) {
+	if err := n.ProxyApp().Stop(); err != nil {
+		logger.Error("unable to stop the beatoz proxy app", "error", err)
+	}
+	if err := n.Stop(); err != nil {
+		logger.Error("unable to stop the beatoz node", "error", err)
+	}
 }
 
 func checkGenesisHash(config *cfg.Config) error {

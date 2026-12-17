@@ -92,6 +92,10 @@ func (ctrler *BeatozApp) Query(req abcitypes.RequestQuery) abcitypes.ResponseQue
 		response.Value, xerr = ctrler.govCtrler.Query(req)
 	case "vm_call", "vm_estimate_gas":
 		response.Value, xerr = ctrler.vmCtrler.Query(req)
+	case "eth_call", "eth_estimateGas":
+		xerr = ctrler.queryEthCall(&req, &response)
+	case "eth_getStorageAt":
+		response.Value, xerr = ctrler.vmCtrler.QueryStorageAt(req)
 	case "upgrade_reserved", "upgrade_completed":
 		response.Value, xerr = ctrler.upgradeCtrler.Query(req)
 	case "txn":
@@ -105,6 +109,11 @@ func (ctrler *BeatozApp) Query(req abcitypes.RequestQuery) abcitypes.ResponseQue
 	}
 
 	if xerr != nil {
+		switch req.Path {
+		case "eth_call", "eth_estimateGas", "eth_getStorageAt":
+			const maxLoggedDataLen = 256
+			req.Data = req.Data[:min(len(req.Data), maxLoggedDataLen)]
+		}
 		ctrler.logger.Error("BeatozApp - Query returns error", "error", xerr, "request", req)
 		response.Code = xerr.Code()
 		response.Log = xerr.Error()

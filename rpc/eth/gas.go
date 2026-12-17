@@ -1,0 +1,170 @@
+package eth
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math/big"
+	"strconv"
+	"strings"
+
+	"github.com/ethereum/go-ethereum/common/hexutil"
+	gethmath "github.com/ethereum/go-ethereum/common/math"
+	tmrpccore "github.com/tendermint/tendermint/rpc/core"
+	coretypes "github.com/tendermint/tendermint/rpc/core/types"
+	tmrpctypes "github.com/tendermint/tendermint/rpc/jsonrpc/types"
+)
+
+const (
+	ethMaxFeeHistoryBlocks  = 1024
+	ethMaxRewardPercentiles = 100
+)
+
+var (
+	errInvalidGovGasValues      = errors.New("gov_params gas values must be non-negative decimal strings")
+	errEthRewardPercentileLimit = ethInvalidParams("rewardPercentiles must have at most %d values", ethMaxRewardPercentiles)
+)
+
+type ethGasParams struct {
+	blockGasLimit uint64
+	gasPrice      *big.Int
+}
+
+// A named struct would change the JSON type errors returned by the RPC.
+type ethGovGasFields = struct {
+	BlockGasLimit string `json:"blockGasLimit"`
+	GasPrice      string `json:"gasPrice"`
+}
+
+func ethGovParams(ctx *tmrpctypes.Context, height int64) (*ethGasParams, error) {
+	value, err := ethABCIQuery(ctx, "gov_params", nil, height)
+	if err != nil {
+		return nil, err
+	}
+	var params ethGovGasFields
+	if err := json.Unmarshal(value, &params); err != nil {
+		return nil, fmt.Errorf("invalid gov_params: %w", err)
+	}
+	for _, number := range []string{params.BlockGasLimit, params.GasPrice} {
+		if number == "" || strings.IndexFunc(number, func(r rune) bool { return r < '0' || r > '9' }) >= 0 {
+			return nil, errInvalidGovGasValues
+		}
+	}
+	limit, err := strconv.ParseUint(params.BlockGasLimit, 10, 64)
+	if err != nil || limit == 0 {
+		return nil, fmt.Errorf("invalid gov_params blockGasLimit %q", params.BlockGasLimit)
+	}
+	price, _ := new(big.Int).SetString(params.GasPrice, 10)
+	return &ethGasParams{blockGasLimit: limit, gasPrice: price}, nil
+}
+
+func ethGasPrice(ctx *tmrpctypes.Context) (*hexutil.Big, error) {
+	params, err := ethGovParams(ctx, 0)
+	if err != nil {
+		return nil, err
+	}
+	return (*hexutil.Big)(params.gasPrice), nil
+}
+
+func ethMaxPriorityFeePerGas(ctx *tmrpctypes.Context) (hexutil.Uint64, error) {
+	return 0, nil
+}
+
+func ethFeeHistory(ctx *tmrpctypes.Context, blockCount gethmath.HexOrDecimal64, newestBlock ethBlockNumberParam, percentiles []float64) (*ethFeeHistoryResult, error) {
+	if err := validateEthRewardPercentiles(percentiles); err != nil {
+		return nil, err
+	}
+	if newestBlock.BlockNumber == 0 && !newestBlock.earliest {
+		return nil, errors.New("header not found")
+	}
+	status, err := tmrpccore.Status(ctx)
+	if err != nil {
+		return nil, err
+	}
+	info := status.SyncInfo
+	info.LatestBlockHeight, err = ethLatestHeight(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if newestBlock.Int64() > info.LatestBlockHeight {
+		return nil, fmt.Errorf("request beyond head block: requested %d, head %d", newestBlock.Int64(), info.LatestBlockHeight)
+	}
+	if newestBlock.BlockNumber > 0 && newestBlock.Int64() < info.EarliestBlockHeight {
+		return nil, errors.New("header not found")
+	}
+	oldest, count := ethFeeHistoryRange(uint64(blockCount), newestBlock, info)
+	blocks := make([]ethFeeHistoryBlock, 0, count)
+	for i := uint64(0); i < count; i++ {
+		h := oldest + int64(i)
+		results, err := readEthBlockResults(ctx, h)
+		if err != nil {
+			return nil, err
+		}
+		gasUsed, err := ethBlockGasUsed(results)
+		if err != nil {
+			return nil, err
+		}
+		params, err := ethGovParams(ctx, h)
+		if err != nil {
+			return nil, err
+		}
+		blocks = append(blocks, ethFeeHistoryBlock{gasUsed: gasUsed, gasLimit: params.blockGasLimit})
+	}
+	return formatEthFeeHistory(oldest, blocks, percentiles)
+}
+
+func validateEthRewardPercentiles(percentiles []float64) error {
+	for i, p := range percentiles {
+		if p < 0 || p > 100 || (i > 0 && p < percentiles[i-1]) {
+			return ethInvalidParams("rewardPercentiles must be sorted numbers between 0 and 100")
+		}
+	}
+	return nil
+}
+
+// ethFeeHistoryRange requires an end block validated against the stored range and app height.
+func ethFeeHistoryRange(count uint64, blockNumber ethBlockNumberParam, info coretypes.SyncInfo) (int64, uint64) {
+	if count > ethMaxFeeHistoryBlocks {
+		count = ethMaxFeeHistoryBlocks
+	}
+	if count == 0 || info.EarliestBlockHeight <= 0 || info.LatestBlockHeight < info.EarliestBlockHeight {
+		return 0, 0
+	}
+	newest := info.LatestBlockHeight
+	if blockNumber.earliest {
+		newest = info.EarliestBlockHeight
+	} else if blockNumber.BlockNumber >= 0 {
+		newest = blockNumber.Int64()
+	}
+	available := uint64(newest-info.EarliestBlockHeight) + 1
+	if count > available {
+		count = available
+	}
+	return newest - int64(count) + 1, count
+}
+
+type ethFeeHistoryBlock struct {
+	gasUsed  uint64
+	gasLimit uint64
+}
+
+func formatEthFeeHistory(oldest int64, blocks []ethFeeHistoryBlock, percentiles []float64) (*ethFeeHistoryResult, error) {
+	oldestBlock, err := ethQuantityInt64(oldest)
+	if err != nil {
+		return nil, err
+	}
+	result := &ethFeeHistoryResult{
+		OldestBlock: oldestBlock, BaseFeePerGas: make([]hexutil.Uint64, len(blocks)+1), GasUsedRatio: make([]float64, len(blocks)),
+	}
+
+	if len(percentiles) > 0 {
+		result.Reward = make([][]hexutil.Uint64, len(blocks))
+	}
+	for i, block := range blocks {
+		result.GasUsedRatio[i] = float64(block.gasUsed) / float64(block.gasLimit)
+		if result.Reward != nil {
+			result.Reward[i] = make([]hexutil.Uint64, len(percentiles))
+		}
+	}
+	return result, nil
+}

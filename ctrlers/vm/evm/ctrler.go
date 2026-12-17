@@ -346,10 +346,10 @@ func (ctrler *EVMCtrler) ExecuteTrx(ctx *ctrlertypes.TrxContext) xerrors.XError 
 			// If there is one or more events in `evmEvts`,
 			// the `contractAddress` attribute already exists.
 			evt := abcitypes.Event{
-				Type: "evm",
+				Type: ctrlertypes.EVMLogEventType,
 				Attributes: []abcitypes.EventAttribute{
 					{
-						Key:   []byte("contractAddress"),
+						Key:   []byte(ctrlertypes.EVMLogContractAddressKey),
 						Value: []byte(hex.EncodeToString(createdAddr[:])),
 						Index: false,
 					},
@@ -389,13 +389,13 @@ func (ctrler *EVMCtrler) evmLogsToEvent(txHash common.Hash) []abcitypes.Event {
 	if logs != nil && len(logs) > 0 {
 		for _, l := range logs {
 			evt := abcitypes.Event{
-				Type: "evm",
+				Type: ctrlertypes.EVMLogEventType,
 			}
 
 			// Contract Address
 			strVal := hex.EncodeToString(l.Address[:])
 			evt.Attributes = append(evt.Attributes, abcitypes.EventAttribute{
-				Key:   []byte("contractAddress"),
+				Key:   []byte(ctrlertypes.EVMLogContractAddressKey),
 				Value: []byte(strVal),
 				Index: false,
 			})
@@ -404,7 +404,7 @@ func (ctrler *EVMCtrler) evmLogsToEvent(txHash common.Hash) []abcitypes.Event {
 			for i, t := range l.Topics {
 				strVal = hex.EncodeToString(t.Bytes())
 				evt.Attributes = append(evt.Attributes, abcitypes.EventAttribute{
-					Key:   []byte(fmt.Sprintf("topic.%d", i)),
+					Key:   []byte(fmt.Sprintf(ctrlertypes.EVMLogTopicKeyPrefix+"%d", i)),
 					Value: []byte(strings.ToUpper(strVal)),
 					Index: true,
 				})
@@ -414,7 +414,7 @@ func (ctrler *EVMCtrler) evmLogsToEvent(txHash common.Hash) []abcitypes.Event {
 			if l.Data != nil && len(l.Data) > 0 {
 				strVal = hex.EncodeToString(l.Data)
 				evt.Attributes = append(evt.Attributes, abcitypes.EventAttribute{
-					Key:   []byte("data"),
+					Key:   []byte(ctrlertypes.EVMLogDataKey),
 					Value: []byte(strVal),
 					Index: false,
 				})

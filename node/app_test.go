@@ -1,6 +1,7 @@
 package node
 
 import (
+	"encoding/binary"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,6 +26,52 @@ func makeTestWallet(privateKeyByte byte) *web3.Wallet {
 	privateKey := make([]byte, 32)
 	privateKey[len(privateKey)-1] = privateKeyByte
 	return web3.ImportKey(privateKey, nil)
+}
+
+func TestEthereumQueryGovernanceGasLimit(t *testing.T) {
+	sender := makeTestWallet(1)
+	app, _, cleanup := newTestBeatozApp(t, []*web3.Wallet{sender})
+	defer cleanup()
+	firstLimit := app.govCtrler.BlockGasLimit()
+	const secondLimit = 80_000
+	app.BeginBlock(abcitypes.RequestBeginBlock{Header: tmproto.Header{
+		Height: 2, ChainID: app.lastBlockCtx.ChainID(),
+	}})
+	app.EndBlock(abcitypes.RequestEndBlock{Height: 2})
+	params := types.DefaultGovParams()
+	params.SetValue(func(p *types.GovParamsProto) { p.BlockGasLimit = secondLimit })
+	require.NoError(t, app.govCtrler.InitLedger(&genesis.GenesisAppState{GovParams: params}))
+	app.Commit()
+
+	// Reverting with GASLIMIT and NUMBER exposes both words for calls and estimates.
+	call := types.EthCallRequest{Data: []byte{
+		0x45, 0x60, 0x00, 0x52, 0x43, 0x60, 0x20, 0x52, 0x60, 0x40, 0x60, 0x00, 0xfd,
+	}}
+	copy(call.From[:], sender.Address())
+	missing := app.Query(abcitypes.RequestQuery{Path: "gov_params", Height: 3})
+	require.NotEqual(t, abcitypes.CodeTypeOK, missing.Code)
+	for _, path := range []string{"eth_call", "eth_estimateGas"} {
+		resp := app.Query(abcitypes.RequestQuery{Path: path, Height: 3, Data: call.Encode()})
+		require.Equal(t, "gov_params", resp.Codespace)
+		require.Equal(t, missing.Code, resp.Code)
+		require.Equal(t, missing.Log, resp.Log)
+		for _, tc := range []struct{ requested, height, limit int64 }{
+			{1, 1, firstLimit}, {2, 2, secondLimit}, {0, 2, secondLimit}, {-1, 2, secondLimit},
+		} {
+			for _, gas := range []uint64{0, 70_000, uint64(tc.limit) + 10_000} {
+				call.Gas = gas
+				resp := app.Query(abcitypes.RequestQuery{Path: path, Height: tc.requested, Data: call.Encode()})
+				require.Equal(t, abcitypes.CodeTypeOK, resp.Code, resp.Log)
+				require.Equal(t, tc.height, resp.Height)
+				var result types.VMCallResult
+				require.NoError(t, jsonx.Unmarshal(resp.Value, &result))
+				require.Equal(t, "execution reverted", result.Err)
+				require.Len(t, result.ReturnData, 64)
+				require.Equal(t, uint64(tc.limit), binary.BigEndian.Uint64(result.ReturnData[24:32]))
+				require.Equal(t, uint64(tc.height), binary.BigEndian.Uint64(result.ReturnData[56:64]))
+			}
+		}
+	}
 }
 
 func newTestBeatozApp(t *testing.T, wallets []*web3.Wallet) (*BeatozApp, *beatozLocalClient, func()) {

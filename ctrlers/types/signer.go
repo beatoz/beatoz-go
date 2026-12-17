@@ -20,14 +20,16 @@ type ISigner interface {
 
 var signerV0 *SignerV0
 var signerV1 *SignerV1
+var signerEth *SignerEth
 
 func InitSigner(chainId *uint256.Int) {
 	signerV0 = NewSignerV0(chainId)
 	signerV1 = NewSignerV1(chainId)
+	signerEth = NewSignerEth(chainId)
 }
 
 func getSigner(v byte) (ISigner, xerrors.XError) {
-	if signerV0 == nil || signerV1 == nil {
+	if signerV0 == nil || signerV1 == nil || signerEth == nil {
 		panic("signer not initialized")
 	}
 	switch v {
@@ -35,6 +37,8 @@ func getSigner(v byte) (ISigner, xerrors.XError) {
 		return signerV0, nil
 	case 27, 28:
 		return signerV1, nil
+	case EthSignatureVBase, EthSignatureVBase + 1:
+		return signerEth, nil
 	default:
 		return nil, xerrors.ErrInvalidTrxSig.Wrap(fmt.Errorf("invalid v value - %v", v))
 	}
@@ -54,6 +58,10 @@ func VerifyTrxRLP(tx *Trx) (types.Address, bytes.HexBytes, xerrors.XError) {
 func VerifyPayerTrxRLP(tx *Trx) (types.Address, bytes.HexBytes, xerrors.XError) {
 	if len(tx.PayerSig) != ethcrypto.SignatureLength {
 		return nil, nil, xerrors.ErrInvalidTrxSig.Wrapf("payer sig length is invalid - expected: %d, actual: %d", ethcrypto.SignatureLength, len(tx.PayerSig))
+	}
+	// Preserve the unknown-v error for unsupported payer signatures.
+	if v := tx.PayerSig[64]; IsEthSignatureV(uint64(v)) {
+		return nil, nil, xerrors.ErrInvalidTrxSig.Wrapf("invalid v value - %v", v)
 	}
 	signer, xerr := getSigner(tx.PayerSig[64])
 	if xerr != nil {
