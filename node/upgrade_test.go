@@ -92,7 +92,7 @@ func restartTestBeatozApp(t *testing.T, app *BeatozApp, upgradeName string, migr
 	require.NoError(t, app.Stop())
 
 	restarted := NewBeatozApp(app.rootConfig, log.NewNopLogger())
-	client := NewBeatozLocalClient(&tmsync.Mutex{}, restarted)
+	client := NewBeatozLocalClient(&tmsync.Mutex{}, nil, restarted)
 	client.SetResponseCallback(func(*abcitypes.Request, *abcitypes.Response) {})
 	restarted.SetLocalClient(client)
 	restarted.upgradeCtrler.SetMigration(upgradeName, migration)

@@ -48,7 +48,7 @@ func newTestBeatozApp(t *testing.T, wallets []*web3.Wallet) (*BeatozApp, *beatoz
 	btxcfg.SetRoot(filepath.Join(rootDir, "beatoz-test"))
 
 	btzApp := NewBeatozApp(btxcfg, log.NewNopLogger())
-	btzClient := NewBeatozLocalClient(&tmsync.Mutex{}, btzApp)
+	btzClient := NewBeatozLocalClient(&tmsync.Mutex{}, nil, btzApp)
 	btzClient.SetResponseCallback(func(*abcitypes.Request, *abcitypes.Response) {})
 	btzApp.SetLocalClient(btzClient)
 
@@ -373,7 +373,7 @@ func Benchmark_TxLifeCycle(b *testing.B) {
 	btxcfg := config.DefaultConfig("1234")
 	btxcfg.SetRoot(filepath.Join(b.TempDir(), "bench-beatoz-app"))
 	btzApp := NewBeatozApp(btxcfg, log.NewNopLogger())
-	btzClient := NewBeatozLocalClient(&tmsync.Mutex{}, btzApp)
+	btzClient := NewBeatozLocalClient(&tmsync.Mutex{}, nil, btzApp)
 	btzClient.SetResponseCallback(func(*abcitypes.Request, *abcitypes.Response) {})
 	btzApp.SetLocalClient(btzClient)
 	btzApp.Info(abcitypes.RequestInfo{})

@@ -53,9 +53,10 @@ type BeatozApp struct {
 	localClient abcicli.Client
 	rootConfig  *cfg.Config
 
-	started int32
-	logger  log.Logger
-	mtx     sync.Mutex
+	started   int32
+	logger    log.Logger
+	mtx       sync.Mutex
+	queryGate sync.RWMutex
 }
 
 func NewBeatozApp(config *cfg.Config, logger log.Logger) *BeatozApp {
@@ -118,6 +119,8 @@ func (ctrler *BeatozApp) Start() error {
 func (ctrler *BeatozApp) Stop() error {
 	ctrler.mtx.Lock()
 	defer ctrler.mtx.Unlock()
+	ctrler.queryGate.Lock()
+	defer ctrler.queryGate.Unlock()
 
 	ctrler.txExecutor.stop()
 
@@ -152,6 +155,9 @@ func (ctrler *BeatozApp) SetLocalClient(client abcicli.Client) {
 	ctrler.localClient = client
 }
 func (ctrler *BeatozApp) Info(info abcitypes.RequestInfo) abcitypes.ResponseInfo {
+	ctrler.queryGate.Lock()
+	defer ctrler.queryGate.Unlock()
+
 	ctrler.logger.Info("Info", "version", tmver.ABCIVersion, "AppVersion", version.String())
 
 	ctrler.lastBlockCtx = ctrler.metaDB.LastBlockContext()
@@ -488,6 +494,8 @@ func (ctrler *BeatozApp) BeginBlock(req abcitypes.RequestBeginBlock) abcitypes.R
 
 	ctrler.mtx.Lock()
 	defer ctrler.mtx.Unlock()
+	ctrler.queryGate.Lock()
+	defer ctrler.queryGate.Unlock()
 
 	ctrler.currBlockCtx = ctrlertypes.NewBlockContext(
 		req,
@@ -831,6 +839,8 @@ func (ctrler *BeatozApp) EndBlock(req abcitypes.RequestEndBlock) abcitypes.Respo
 func (ctrler *BeatozApp) Commit() abcitypes.ResponseCommit {
 	ctrler.mtx.Lock()
 	defer ctrler.mtx.Unlock()
+	ctrler.queryGate.Lock()
+	defer ctrler.queryGate.Unlock()
 
 	height := ctrler.currBlockCtx.Height()
 	ctrler.logger.Debug("BeatozApp::Commit", "height", height)
