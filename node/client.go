@@ -12,21 +12,23 @@ import (
 // local proxy uses a mutex on an in-proc app
 
 type beatozLocalClientCreator struct {
-	mtx *tmsync.Mutex
-	app abcitypes.Application
+	mtx      *tmsync.Mutex
+	queryMtx *tmsync.Mutex
+	app      abcitypes.Application
 }
 
 // NewLocalClientCreator returns a ClientCreator for the given app,
 // which will be running locally.
 func NewBeatozLocalClientCreator(app abcitypes.Application) tmproxy.ClientCreator {
 	return &beatozLocalClientCreator{
-		mtx: new(tmsync.Mutex),
-		app: app,
+		mtx:      new(tmsync.Mutex),
+		queryMtx: new(tmsync.Mutex),
+		app:      app,
 	}
 }
 
 func (l *beatozLocalClientCreator) NewABCIClient() (abcicli.Client, error) {
-	client := NewBeatozLocalClient(l.mtx, l.app)
+	client := NewBeatozLocalClient(l.mtx, l.queryMtx, l.app)
 	l.app.(*BeatozApp).SetLocalClient(client)
 	return client, nil
 }
@@ -40,7 +42,8 @@ var _ abcicli.Client = (*beatozLocalClient)(nil)
 type beatozLocalClient struct {
 	service.BaseService
 
-	mtx *tmsync.Mutex
+	mtx      *tmsync.Mutex
+	queryMtx *tmsync.Mutex
 	abcitypes.Application
 	abcicli.Callback
 }
@@ -51,12 +54,16 @@ var _ abcicli.Client = (*beatozLocalClient)(nil)
 // methods of the given app.
 //
 // Both Async and Sync methods ignore the given context.Context parameter.
-func NewBeatozLocalClient(mtx *tmsync.Mutex, app abcitypes.Application) abcicli.Client {
+func NewBeatozLocalClient(mtx, queryMtx *tmsync.Mutex, app abcitypes.Application) abcicli.Client {
 	if mtx == nil {
 		mtx = new(tmsync.Mutex)
 	}
+	if queryMtx == nil {
+		queryMtx = new(tmsync.Mutex)
+	}
 	cli := &beatozLocalClient{
 		mtx:         mtx,
+		queryMtx:    queryMtx,
 		Application: app,
 	}
 	cli.BaseService = *service.NewBaseService(nil, "beatozLocalClient", cli)
@@ -139,8 +146,8 @@ func (client *beatozLocalClient) CheckTxAsync(req abcitypes.RequestCheckTx) *abc
 }
 
 func (client *beatozLocalClient) QueryAsync(req abcitypes.RequestQuery) *abcicli.ReqRes {
-	client.mtx.Lock()
-	defer client.mtx.Unlock()
+	client.queryMtx.Lock()
+	defer client.queryMtx.Unlock()
 
 	res := client.Application.Query(req)
 	return client.callback(
@@ -280,8 +287,8 @@ func (client *beatozLocalClient) CheckTxSync(req abcitypes.RequestCheckTx) (*abc
 }
 
 func (client *beatozLocalClient) QuerySync(req abcitypes.RequestQuery) (*abcitypes.ResponseQuery, error) {
-	client.mtx.Lock()
-	defer client.mtx.Unlock()
+	client.queryMtx.Lock()
+	defer client.queryMtx.Unlock()
 
 	res := client.Application.Query(req)
 	return &res, nil
