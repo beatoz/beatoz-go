@@ -40,7 +40,7 @@ func newForkTestBeatozApp(t *testing.T, chainID string, wallets []*web3.Wallet) 
 	btxcfg.SetRoot(filepath.Join(rootDir, "beatoz-test"))
 
 	btzApp := NewBeatozApp(btxcfg, log.NewNopLogger())
-	btzClient := NewBeatozLocalClient(&tmsync.Mutex{}, btzApp)
+	btzClient := NewBeatozLocalClient(&tmsync.Mutex{}, nil, btzApp)
 	btzClient.SetResponseCallback(func(*abcitypes.Request, *abcitypes.Response) {})
 	btzApp.SetLocalClient(btzClient)
 
