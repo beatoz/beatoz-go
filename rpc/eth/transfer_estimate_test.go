@@ -54,7 +54,7 @@ func TestTransferEstimateInApp(t *testing.T) {
 	cfg := config.DefaultConfig("1234")
 	cfg.SetRoot(t.TempDir())
 	app := node.NewBeatozApp(cfg, log.NewNopLogger())
-	client := node.NewBeatozLocalClient(nil, app)
+	client := node.NewBeatozLocalClient(nil, nil, app)
 	app.SetLocalClient(client)
 	app.Info(abci.RequestInfo{})
 	app.InitChain(abci.RequestInitChain{
