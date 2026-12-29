@@ -213,9 +213,9 @@ func TestEthBoundedParamDiagnostics(t *testing.T) {
 	number := strings.Repeat("9", 400)
 	for _, tt := range []struct{ method, params, message string }{
 		{"eth_feeHistory", `["` + strings.Repeat("<", 400) + `","latest"]`, "invalid argument 0: invalid hex or decimal integer"},
-		{"eth_feeHistory", `[1,"latest",[` + number + `]]`, "invalid argument 2: json: cannot unmarshal number into Go value of type float64"},
-		{"eth_getLogs", `[{"address":[` + number + `]}]`, "invalid argument 0: json: cannot unmarshal number into Go struct field ethLogFilter.address of type float64"},
-		{"eth_getLogs", `[{"topics":` + number + `}]`, "invalid argument 0: json: cannot unmarshal number into Go struct field ethLogFilter.topics of type float64"},
+		{"eth_feeHistory", `[1,"latest",[` + number + `]]`, "invalid argument 2: json: cannot unmarshal number into .0 of type float64"},
+		{"eth_getLogs", `[{"address":[` + number + `]}]`, "invalid argument 0: json: cannot unmarshal number into Go value of type float64"},
+		{"eth_getLogs", `[{"topics":` + number + `}]`, "invalid argument 0: json: cannot unmarshal number into Go value of type float64"},
 	} {
 		response := ethServerRequest(t, handler, tt.method, tt.params)
 		require.NotNil(t, response.Error)

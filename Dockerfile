@@ -1,5 +1,5 @@
 # Build stage
-FROM golang:1.23-alpine AS builder
+FROM golang:1.27.5-alpine AS builder
 
 # Build arguments for version info
 ARG VERSION

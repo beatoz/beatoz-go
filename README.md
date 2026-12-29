@@ -4,7 +4,7 @@
 
 ### golang
 
-Install golang v1.23+
+Install golang v1.27+
 
 <!--
 ### protoc (protobuf compiler)
