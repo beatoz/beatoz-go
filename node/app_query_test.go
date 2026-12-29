@@ -15,6 +15,7 @@ import (
 	"github.com/beatoz/beatoz-go/libs/jsonx"
 	types2 "github.com/beatoz/beatoz-go/types"
 	"github.com/beatoz/beatoz-sdk-go/web3"
+	"github.com/holiman/uint256"
 	"github.com/stretchr/testify/require"
 	abcitypes "github.com/tendermint/tendermint/abci/types"
 	"github.com/tendermint/tendermint/libs/log"
@@ -262,4 +263,139 @@ func Test_QueryConnMutex(t *testing.T) {
 			require.NoError(t, err)
 		})
 	}
+}
+
+func (qa *queryTestBeatozApp) queryAt(path string, data []byte, height int64) (*abcitypes.ResponseQuery, error) {
+	res, err := qa.conns.Query().QuerySync(abcitypes.RequestQuery{Path: path, Data: data, Height: height})
+	if err != nil {
+		return nil, err
+	}
+	if res.Code != abcitypes.CodeTypeOK {
+		return nil, fmt.Errorf("%s: %s", path, res.Log)
+	}
+	return res, nil
+}
+
+func (qa *queryTestBeatozApp) checkQueries(validator, receiver types2.Address, amountPerBlock uint64, last int64) (int64, error) {
+	res, err := qa.queryAt("block_height", nil, 0)
+	if err != nil {
+		return 0, err
+	}
+	height := int64(binary.BigEndian.Uint64(res.Value))
+	if res.Height != height || height < last {
+		return 0, fmt.Errorf("block_height: response height %d, value %d, last %d", res.Height, height, last)
+	}
+
+	res, err = qa.queryAt("account", receiver, height)
+	if err != nil {
+		return 0, err
+	}
+	acct := &struct {
+		Balance string `json:"balance"`
+	}{}
+	if err := jsonx.Unmarshal(res.Value, acct); err != nil {
+		return 0, err
+	}
+	expected := new(uint256.Int).Add(types2.ToGrans(1_000), uint256.NewInt(uint64(height-1)*amountPerBlock))
+	if acct.Balance != expected.Dec() {
+		return 0, fmt.Errorf("account at height %d: balance %s, expected %s", height, acct.Balance, expected.Dec())
+	}
+
+	for _, q := range []struct {
+		path string
+		data []byte
+	}{
+		{path: "total_supply"},
+		{path: "stakes", data: validator},
+		{path: "delegatee", data: validator},
+		{path: "stakes/total_power"},
+		{path: "stakes/voting_power"},
+		{path: "gov_params"},
+		{path: "vm_call", data: make([]byte, types2.AddrSize*2)},
+		{path: "txn"},
+		{path: "total_txfee"},
+	} {
+		if _, err := qa.queryAt(q.path, q.data, 0); err != nil {
+			return 0, err
+		}
+	}
+	return height, nil
+}
+
+func Test_QueryDuringBlockExecution(t *testing.T) {
+	const (
+		blocks      = 20
+		txsPerBlock = 5
+		queriers    = 4
+	)
+	wallets := []*web3.Wallet{makeTestWallet(1), makeTestWallet(2)}
+
+	var txs [][]byte
+	var expectedHashes [][]byte
+	func() {
+		qa, cleanup := newQueryTestBeatozApp(t, wallets)
+		defer cleanup()
+		txs = makeTestTransferTxs(t, qa.app, wallets[0], wallets[1], blocks*txsPerBlock, 1)
+		for i := 0; i < blocks; i++ {
+			hash, err := qa.runBlock(txs[i*txsPerBlock : (i+1)*txsPerBlock])
+			require.NoError(t, err)
+			expectedHashes = append(expectedHashes, hash)
+		}
+	}()
+
+	qa, cleanup := newQueryTestBeatozApp(t, wallets)
+	defer cleanup()
+
+	stop := make(chan struct{})
+	var counts [queriers]int
+	var queryErrs [queriers]error
+	var wg sync.WaitGroup
+	for i := 0; i < queriers; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			last := int64(0)
+			for queryErrs[i] == nil {
+				select {
+				case <-stop:
+					return
+				default:
+					last, queryErrs[i] = qa.checkQueries(wallets[0].Address(), wallets[1].Address(), txsPerBlock, last)
+					counts[i]++
+				}
+			}
+		}(i)
+	}
+
+	var blockErr error
+	var hashes [][]byte
+	blocksDone := runAsync(func() {
+		for i := 0; i < blocks; i++ {
+			for _, step := range []queryTestStep{
+				(*queryTestBeatozApp).beginBlock,
+				(*queryTestBeatozApp).endBlock,
+				(*queryTestBeatozApp).commit,
+			} {
+				if blockErr = step(qa, txs[i*txsPerBlock:(i+1)*txsPerBlock]); blockErr != nil {
+					return
+				}
+				height, err := qa.queryBlockHeight()
+				if err != nil || height != qa.height {
+					blockErr = fmt.Errorf("query between steps: height %d, expected %d: %v", height, qa.height, err)
+					return
+				}
+			}
+			hashes = append(hashes, qa.appHash)
+		}
+	})
+	requireDone(t, blocksDone, "block execution")
+	close(stop)
+	requireDone(t, runAsync(wg.Wait), "queries")
+
+	require.NoError(t, blockErr)
+	for i := range queryErrs {
+		require.NoError(t, queryErrs[i])
+		require.Positive(t, counts[i])
+	}
+	require.Equal(t, expectedHashes, hashes)
 }

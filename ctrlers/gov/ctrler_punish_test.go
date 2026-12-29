@@ -32,7 +32,7 @@ func Test_Punish_By_BlockProcess(t *testing.T) {
 
 	localGovCtrler, xerr := NewGovCtrler(localCfg, tmlog.NewNopLogger())
 	require.NoError(t, xerr)
-	localGovCtrler.GovParams = *(types.DefaultGovParams())
+	localGovCtrler.GovParams.CopyFrom(types.DefaultGovParams())
 
 	supplyHandler := supplymock.NewSupplyHandlerMock()
 	bctx := mocks.InitBlockCtxWith(localCfg.ChainIdHex(), 1, localGovCtrler, acctMock, nil, supplyHandler, vpowMock, nil)

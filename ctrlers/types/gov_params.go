@@ -76,6 +76,36 @@ func NewGovParams(interval int) *GovParams {
 	return ret
 }
 
+func (govParams *GovParams) CopyFrom(src *GovParams) {
+	if govParams == src {
+		return
+	}
+	src.mtx.RLock()
+	defer src.mtx.RUnlock()
+	govParams.mtx.Lock()
+	defer govParams.mtx.Unlock()
+
+	govParams._v = GovParamsProto{}
+
+	refT := reflect.TypeOf(GovParamsProto{})
+	refVSrc := reflect.ValueOf(&src._v).Elem()
+	refVDst := reflect.ValueOf(&govParams._v).Elem()
+
+	for i := 0; i < refT.NumField(); i++ {
+		dstVal := refVDst.Field(i)
+		if !dstVal.CanSet() {
+			continue
+		}
+
+		srcVal := refVSrc.Field(i)
+		if srcVal.Kind() == reflect.Slice && srcVal.Type().Elem().Kind() == reflect.Uint8 {
+			dstVal.SetBytes(bytes.Clone(srcVal.Bytes()))
+		} else {
+			dstVal.Set(srcVal)
+		}
+	}
+}
+
 func (govParams *GovParams) Encode() ([]byte, xerrors.XError) {
 	govParams.mtx.RLock()
 	defer govParams.mtx.RUnlock()
@@ -642,6 +672,7 @@ var _ IGovParams = (*GovParams)(nil)
 // functions for test
 type setFunc func(*GovParamsProto)
 
+// DEPRECATED: Use for test only
 func (govParams *GovParams) SetValue(cb setFunc) {
 	cb(&govParams._v)
 }

@@ -225,8 +225,9 @@ func TestFreezingProposal(t *testing.T) {
 }
 
 func TestApplyingProposal(t *testing.T) {
-	oriParams := govCtrler.GovParams
-	require.True(t, ctrlertypes.DefaultGovParams().Equal(&oriParams))
+	oriParams := &ctrlertypes.GovParams{}
+	ctrlertypes.MergeGovParams(&govCtrler.GovParams, oriParams)
+	require.True(t, ctrlertypes.DefaultGovParams().Equal(oriParams))
 
 	txProposalPayload, ok := trxCtxProposal.Tx.Payload.(*ctrlertypes.TrxPayloadProposal)
 	require.True(t, ok)
@@ -284,12 +285,13 @@ func TestApplyingProposal(t *testing.T) {
 	require.Equal(t, xerrors.ErrNotFoundResult, xerr)
 	require.Nil(t, frozenProp)
 
-	require.NotEqual(t, oriParams, govCtrler.GovParams)
+	require.False(t, oriParams.Equal(&govCtrler.GovParams))
 	require.True(t, govParams1.Equal(&govCtrler.GovParams))
 }
 
 func TestApplyInvalidGovParamsProposalRejected(t *testing.T) {
-	oriParams := govCtrler.GovParams
+	oriParams := &ctrlertypes.GovParams{}
+	ctrlertypes.MergeGovParams(&govCtrler.GovParams, oriParams)
 	govCtrler.newGovParams = nil
 
 	invalidGovParams := &ctrlertypes.GovParams{}

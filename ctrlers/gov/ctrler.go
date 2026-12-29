@@ -55,11 +55,12 @@ func NewGovCtrler(config *cfg.Config, logger log.Logger) (*GovCtrler, error) {
 		params = &ctrlertypes.GovParams{} // empty params
 	}
 
-	return &GovCtrler{
-		GovParams: *(params.(*ctrlertypes.GovParams)),
-		govState:  govState,
-		logger:    lg,
-	}, nil
+	ctrler := &GovCtrler{
+		govState: govState,
+		logger:   lg,
+	}
+	ctrler.GovParams.CopyFrom(params.(*ctrlertypes.GovParams))
+	return ctrler, nil
 }
 
 func (ctrler *GovCtrler) InitLedger(req interface{}) xerrors.XError {
@@ -70,7 +71,7 @@ func (ctrler *GovCtrler) InitLedger(req interface{}) xerrors.XError {
 	if !ok {
 		return xerrors.ErrInitChain.Wrapf("wrong parameter: GovCtrler::InitLedger requires *genesis.GenesisAppState")
 	}
-	ctrler.GovParams = *genAppState.GovParams
+	ctrler.GovParams.CopyFrom(genAppState.GovParams)
 	_ = ctrler.govState.Set(common.LedgerKeyGovParams(), &ctrler.GovParams, true)
 	return nil
 }

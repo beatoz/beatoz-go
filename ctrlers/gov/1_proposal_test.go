@@ -424,7 +424,7 @@ func TestInitNewGovParam(t *testing.T) {
 	t.Cleanup(func() {
 		require.NoError(t, localGovCtrler.Close())
 	})
-	localGovCtrler.GovParams = *ctrlertypes.DefaultGovParams()
+	localGovCtrler.GovParams.CopyFrom(ctrlertypes.DefaultGovParams())
 
 	defaultValue := ctrlertypes.DefaultGovParams().MaxVotingStartDelayBlocks()
 	localGovCtrler.GovParams.SetValue(func(v *ctrlertypes.GovParamsProto) {
@@ -468,7 +468,7 @@ func TestInitMinUpgradeDelayBlocks(t *testing.T) {
 			t.Cleanup(func() {
 				require.NoError(t, localGovCtrler.Close())
 			})
-			localGovCtrler.GovParams = *ctrlertypes.DefaultGovParams()
+			localGovCtrler.GovParams.CopyFrom(ctrlertypes.DefaultGovParams())
 			localGovCtrler.GovParams.SetValue(func(v *ctrlertypes.GovParamsProto) {
 				v.MinUpgradeDelayBlocks = test.initial
 			})
@@ -578,7 +578,7 @@ func TestApplyUpgradeProposal(t *testing.T) {
 			t.Cleanup(func() {
 				require.NoError(t, localGovCtrler.Close())
 			})
-			localGovCtrler.GovParams = *ctrlertypes.DefaultGovParams()
+			localGovCtrler.GovParams.CopyFrom(ctrlertypes.DefaultGovParams())
 
 			upgradeMock := upgrademock.NewUpgradeHandlerMock()
 			upgradeMock.ReserveErr = test.handlerErr

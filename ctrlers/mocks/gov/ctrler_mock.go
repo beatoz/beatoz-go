@@ -11,9 +11,9 @@ type GovHandlerMock struct {
 }
 
 func NewGovHandlerMock(params *ctrlertypes.GovParams) *GovHandlerMock {
-	return &GovHandlerMock{
-		GovParams: *params,
-	}
+	mock := &GovHandlerMock{}
+	mock.GovParams.CopyFrom(params)
+	return mock
 }
 
 func (mock *GovHandlerMock) BeginBlock(context *ctrlertypes.BlockContext) ([]abcitypes.Event, xerrors.XError) {
