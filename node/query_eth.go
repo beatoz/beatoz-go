@@ -8,7 +8,10 @@ import (
 
 func (ctrler *BeatozApp) queryEthCall(req *abcitypes.RequestQuery, response *abcitypes.ResponseQuery) xerrors.XError {
 	if req.Height < 0 {
-		req.Height = ctrler.lastBlockCtx.Height()
+		req.Height = 0
+		if bctx := ctrler.metaDB.LastBlockContext(); bctx != nil {
+			req.Height = bctx.Height()
+		}
 		response.Height = req.Height
 	}
 	limits, xerr := ctrler.govCtrler.GasLimitsAt(req.Height)

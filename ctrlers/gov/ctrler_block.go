@@ -22,7 +22,7 @@ func (ctrler *GovCtrler) BeginBlock(blockCtx *types.BlockContext) ([]types2.Even
 			return nil, xerr
 		}
 		if ctrler.newGovParams != nil {
-			ctrler.GovParams = *ctrler.newGovParams
+			ctrler.GovParams.CopyFrom(ctrler.newGovParams)
 			ctrler.newGovParams = nil
 			ctrler.logger.Debug("New governance parameters is applied", "gov_params", ctrler.GovParams.String())
 		}
@@ -118,7 +118,7 @@ func (ctrler *GovCtrler) Commit() ([]byte, int64, xerrors.XError) {
 	}
 
 	if ctrler.newGovParams != nil {
-		ctrler.GovParams = *ctrler.newGovParams
+		ctrler.GovParams.CopyFrom(ctrler.newGovParams)
 		ctrler.newGovParams = nil
 		ctrler.logger.Debug("New governance parameters is committed", "gov_params", ctrler.GovParams.String())
 	}

@@ -13,9 +13,13 @@ import (
 )
 
 func (ctrler *BeatozApp) Query(req abcitypes.RequestQuery) abcitypes.ResponseQuery {
+	lastHeight := int64(0)
+	if bctx := ctrler.metaDB.LastBlockContext(); bctx != nil {
+		lastHeight = bctx.Height()
+	}
 	if req.Height == 0 {
 		// last block height
-		req.Height = ctrler.lastBlockCtx.Height()
+		req.Height = lastHeight
 	}
 
 	// req.Data maybe too long in case of vm_call or vm_estimate_gas.
@@ -37,7 +41,7 @@ func (ctrler *BeatozApp) Query(req abcitypes.RequestQuery) abcitypes.ResponseQue
 		response.Value = ctrler.rootConfig.ChainId().Bytes()
 	case "block_height":
 		val := make([]byte, 8)
-		binary.BigEndian.PutUint64(val, uint64(ctrler.lastBlockCtx.Height()))
+		binary.BigEndian.PutUint64(val, uint64(lastHeight))
 		response.Value = val
 	case "account":
 		response.Value, xerr = ctrler.acctCtrler.Query(req)

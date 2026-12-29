@@ -41,7 +41,7 @@ func init() {
 	if govCtrler, err = NewGovCtrler(config, tmlog.NewNopLogger()); err != nil {
 		panic(err)
 	}
-	govCtrler.GovParams = *govParams0
+	govCtrler.GovParams.CopyFrom(govParams0)
 
 	rand.Seed(time.Now().UnixNano())
 

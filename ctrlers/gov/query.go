@@ -13,6 +13,8 @@ import (
 )
 
 func (ctrler *GovCtrler) Query(req abcitypes.RequestQuery, opts ...ctrlertypes.Option) ([]byte, xerrors.XError) {
+	ctrler.mtx.RLock()
+	defer ctrler.mtx.RUnlock()
 
 	atledger, xerr := ctrler.govState.ImitableLedgerAt(req.Height)
 	if xerr != nil {

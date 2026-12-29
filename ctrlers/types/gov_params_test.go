@@ -322,3 +322,35 @@ func TestGovParamsUnmarshalError(t *testing.T) {
 		require.ErrorContains(t, err, test.errField, "case=%s", test.name)
 	}
 }
+
+func Test_GovParamsCopyFrom(t *testing.T) {
+	src := &GovParams{}
+	refV := reflect.ValueOf(&src._v).Elem()
+	refT := refV.Type()
+	for i := 0; i < refT.NumField(); i++ {
+		if !refT.Field(i).IsExported() {
+			continue
+		}
+		field := refV.Field(i)
+		switch field.Kind() {
+		case reflect.Int32, reflect.Int64:
+			field.SetInt(int64(i + 1))
+		case reflect.Slice:
+			field.SetBytes([]byte{byte(i + 1)})
+		default:
+			t.Fatalf("unsupported field kind: %s %s", refT.Field(i).Name, field.Kind())
+		}
+	}
+
+	dst := DefaultGovParams()
+	dst.CopyFrom(src)
+	require.True(t, src.Equal(dst), "a GovParamsProto field is missing in CopyFrom")
+
+	src._v.XGasPrice[0]++
+	require.False(t, src.Equal(dst))
+
+	dst.CopyFrom(&GovParams{})
+	require.True(t, dst.Equal(&GovParams{}))
+
+	dst.CopyFrom(dst)
+}
