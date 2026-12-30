@@ -35,6 +35,10 @@ var (
 )
 
 func (addresses *ethLogAddresses) UnmarshalJSON(data []byte) error {
+	return addresses.decode(data, 0)
+}
+
+func (addresses *ethLogAddresses) decode(data []byte, limit int) error {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	token, err := dec.Token()
 	if err != nil {
@@ -56,7 +60,10 @@ func (addresses *ethLogAddresses) UnmarshalJSON(data []byte) error {
 	switch token {
 	case nil:
 	case json.Delim('['):
-		for dec.More() {
+		for count := 0; dec.More(); count++ {
+			if limit > 0 && count == limit {
+				return fmt.Errorf("filter exceeds %d addresses", limit)
+			}
 			value, err := dec.Token()
 			if err != nil {
 				return boundedNumberError(err)
@@ -117,7 +124,8 @@ func (topics *ethLogTopicSet) UnmarshalJSON(data []byte) error {
 			return err
 		}
 	}
-	set := make(ethLogTopicSet, len(values))
+	// Repeated alternatives need only one retained map key.
+	set := make(ethLogTopicSet)
 	for _, value := range values {
 		if string(value) == "null" {
 			*topics = nil

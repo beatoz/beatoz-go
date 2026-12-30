@@ -166,7 +166,7 @@ func NewRunNodeCmd(nodeProvider node.Provider) *cobra.Command {
 				return fmt.Errorf("failed to start beatoz: %w", err)
 			}
 
-			ethServer, err := rpc.PrepareEthRPC(n, rootConfig.EthRPC)
+			ethServer, err := rpc.PrepareEthRPC(n, rootConfig.EthRPC, logger)
 			if err != nil {
 				stopNode(n, logger)
 				return fmt.Errorf("failed to start Ethereum RPC: %w", err)

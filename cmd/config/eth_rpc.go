@@ -10,15 +10,26 @@ import (
 	"unicode"
 )
 
-// EthRPCConfig controls the optional Ethereum JSON-RPC HTTP listener.
+// EthRPCConfig controls the optional Ethereum JSON-RPC HTTP and WebSocket listeners.
 type EthRPCConfig struct {
 	ListenAddress      string   `mapstructure:"laddr"`
 	CORSAllowedOrigins []string `mapstructure:"cors_allowed_origins"`
 	MaxOpenConnections int      `mapstructure:"max_open_connections"`
+
+	WSListenAddress                 string   `mapstructure:"ws_laddr"`
+	WSAllowedOrigins                []string `mapstructure:"ws_allowed_origins"`
+	WSMaxOpenConnections            int      `mapstructure:"ws_max_open_connections"`
+	WSMaxSubscriptionsPerConnection int      `mapstructure:"ws_max_subscriptions_per_connection"`
 }
 
 func DefaultEthRPCConfig() EthRPCConfig {
-	return EthRPCConfig{CORSAllowedOrigins: []string{}, MaxOpenConnections: 64}
+	return EthRPCConfig{
+		CORSAllowedOrigins:              []string{},
+		MaxOpenConnections:              64,
+		WSAllowedOrigins:                []string{},
+		WSMaxOpenConnections:            100,
+		WSMaxSubscriptionsPerConnection: 100,
+	}
 }
 
 // Include underscores for local service names used in container networks.
@@ -34,18 +45,45 @@ func (c *EthRPCConfig) NormalizeAndValidate() error {
 		return fmt.Errorf("eth_rpc.max_open_connections must be greater than 0")
 	}
 
-	origins := make([]string, 0, len(c.CORSAllowedOrigins))
-	for _, entry := range c.CORSAllowedOrigins {
+	// Validate WebSocket settings only when enabled so HTTP-only configs can leave them zero-valued.
+	if c.WSListenAddress != "" {
+		if err := validateListenAddress(strings.TrimPrefix(c.WSListenAddress, "tcp://")); err != nil {
+			return fmt.Errorf("eth_rpc.ws_laddr %q: %w", c.WSListenAddress, err)
+		}
+		if c.WSMaxOpenConnections <= 0 {
+			return fmt.Errorf("eth_rpc.ws_max_open_connections must be greater than 0")
+		}
+		if c.WSMaxSubscriptionsPerConnection <= 0 {
+			return fmt.Errorf("eth_rpc.ws_max_subscriptions_per_connection must be greater than 0")
+		}
+	}
+	corsOrigins, err := normalizeEthOrigins(c.CORSAllowedOrigins, "cors_allowed_origins")
+	if err != nil {
+		return err
+	}
+	if c.WSListenAddress != "" {
+		wsOrigins, err := normalizeEthOrigins(c.WSAllowedOrigins, "ws_allowed_origins")
+		if err != nil {
+			return err
+		}
+		c.WSAllowedOrigins = wsOrigins
+	}
+	c.CORSAllowedOrigins = corsOrigins
+	return nil
+}
+
+func normalizeEthOrigins(entries []string, key string) ([]string, error) {
+	origins := make([]string, 0, len(entries))
+	for _, entry := range entries {
 		origin := strings.TrimSpace(entry)
 		if strings.IndexFunc(origin, unicode.IsControl) >= 0 {
-			return fmt.Errorf("eth_rpc.cors_allowed_origins contains a control character in %q", origin)
+			return nil, fmt.Errorf("eth_rpc.%s contains a control character in %q", key, origin)
 		}
 		if origin != "" {
 			origins = append(origins, origin)
 		}
 	}
-	c.CORSAllowedOrigins = origins
-	return nil
+	return origins, nil
 }
 
 func validateListenAddress(address string) error {
@@ -69,10 +107,26 @@ func validateListenAddress(address string) error {
 }
 
 func (c EthRPCConfig) tomlSection() string {
-	origins := make([]string, len(c.CORSAllowedOrigins))
-	for i, origin := range c.CORSAllowedOrigins {
-		origins[i] = strconv.Quote(origin)
+	quoteOrigins := func(entries []string) string {
+		origins := make([]string, len(entries))
+		for i, origin := range entries {
+			origins[i] = strconv.Quote(origin)
+		}
+		return strings.Join(origins, ", ")
 	}
-	return fmt.Sprintf("\n# Ethereum JSON-RPC over HTTP. An empty listen address disables the server.\n[eth_rpc]\nladdr = %q\ncors_allowed_origins = [%s]\nmax_open_connections = %d\n",
-		c.ListenAddress, strings.Join(origins, ", "), c.MaxOpenConnections)
+	return fmt.Sprintf(`
+# Ethereum JSON-RPC. An empty listen address disables that transport.
+[eth_rpc]
+laddr = %q
+cors_allowed_origins = [%s]
+max_open_connections = %d
+# Enabling WebSocket uses one Tendermint rpc.max_subscription_clients slot.
+# Example WebSocket listen address: "127.0.0.1:8546".
+ws_laddr = %q
+# Origins match exactly. "*" allows any origin. Requests without Origin are accepted.
+ws_allowed_origins = [%s]
+ws_max_open_connections = %d
+ws_max_subscriptions_per_connection = %d
+`, c.ListenAddress, quoteOrigins(c.CORSAllowedOrigins), c.MaxOpenConnections,
+		c.WSListenAddress, quoteOrigins(c.WSAllowedOrigins), c.WSMaxOpenConnections, c.WSMaxSubscriptionsPerConnection)
 }
