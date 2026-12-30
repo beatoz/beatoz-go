@@ -48,14 +48,12 @@ func Test_UpgradeHaltAndRestart(t *testing.T) {
 
 	t.Run("other_binary", func(t *testing.T) {
 		app = restartTestBeatozApp(t, app, "v3", nil)
-		require.ErrorContains(t, recoverPanicError(func() {
-			app.Info(abcitypes.RequestInfo{})
-		}), "wrong binary")
+		require.ErrorContains(t, app.Bootstrap(), "wrong binary")
 	})
 
 	t.Run("old_binary", func(t *testing.T) {
 		app = restartTestBeatozApp(t, app, UpgradeName, nil)
-		app.Info(abcitypes.RequestInfo{})
+		require.NoError(t, app.Bootstrap())
 		app.Start()
 		require.ErrorContains(t, recoverPanicError(func() {
 			app.BeginBlock(abcitypes.RequestBeginBlock{Header: tmproto.Header{Height: 4, ChainID: chainID}})
@@ -68,7 +66,7 @@ func Test_UpgradeHaltAndRestart(t *testing.T) {
 			migratedHeight = bctx.Height()
 			return nil
 		})
-		app.Info(abcitypes.RequestInfo{})
+		require.NoError(t, app.Bootstrap())
 		app.Start()
 		require.EqualValues(t, 3, app.lastBlockCtx.Height())
 

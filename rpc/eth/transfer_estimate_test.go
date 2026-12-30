@@ -56,7 +56,7 @@ func TestTransferEstimateInApp(t *testing.T) {
 	app := node.NewBeatozApp(cfg, log.NewNopLogger())
 	client := node.NewBeatozLocalClient(nil, nil, app)
 	app.SetLocalClient(client)
-	app.Info(abci.RequestInfo{})
+	require.NoError(t, app.Bootstrap())
 	app.InitChain(abci.RequestInitChain{
 		ChainId: cfg.ChainIdHex(), InitialHeight: 1, AppStateBytes: state,
 		ConsensusParams: &abci.ConsensusParams{Block: &abci.BlockParams{MaxBytes: 22020096, MaxGas: params.BlockGasLimit()}},

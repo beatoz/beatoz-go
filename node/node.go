@@ -50,10 +50,15 @@ func NewBeatozNode(config *cfg.Config, s []byte, logger tmlog.Logger) (*tmnode.N
 		//}
 	}
 
+	app := NewBeatozApp(config, logger.With("module", "beatoz"))
+	if xerr := app.Bootstrap(); xerr != nil {
+		return nil, fmt.Errorf("failed to bootstrap beatoz app: %w", xerr)
+	}
+
 	return tmnode.NewNode(config.Config,
 		crypto.LoadOrGenSFilePV(config.PrivValidatorKeyFile(), config.PrivValidatorStateFile(), s),
 		nodeKey,
-		NewBeatozLocalClientCreator(NewBeatozApp(config, logger.With("module", "beatoz"))), //proxy.NewLocalClientCreator(node.NewBeatozApp(config.DBDir(), logger)), //proxy.DefaultClientCreator(config.ProxyApp, config.ABCI, config.DBDir()),
+		NewBeatozLocalClientCreator(app), //proxy.NewLocalClientCreator(node.NewBeatozApp(config.DBDir(), logger)), //proxy.DefaultClientCreator(config.ProxyApp, config.ABCI, config.DBDir()),
 		tmnode.DefaultGenesisDocProviderFunc(config.Config),
 		tmnode.DefaultDBProvider,
 		tmnode.DefaultMetricsProvider(config.Instrumentation),

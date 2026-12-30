@@ -62,6 +62,7 @@ func newQueryTestBeatozApp(t *testing.T, wallets []*web3.Wallet) (*queryTestBeat
 	btxcfg.SetRoot(filepath.Join(rootDir, "beatoz-test"))
 
 	btzApp := NewBeatozApp(btxcfg, log.NewNopLogger())
+	require.NoError(t, btzApp.Bootstrap())
 	creator := NewBeatozLocalClientCreator(btzApp).(*beatozLocalClientCreator)
 	conns := tmproxy.NewAppConns(creator)
 	require.NoError(t, conns.Start())

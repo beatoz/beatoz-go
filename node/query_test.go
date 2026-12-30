@@ -27,7 +27,7 @@ func TestEthereumQueryBeforeFirstCommit(t *testing.T) {
 	cfg.SetRoot(t.TempDir())
 	app := NewBeatozApp(cfg, log.NewNopLogger())
 	t.Cleanup(func() { require.NoError(t, app.Stop()) })
-	app.Info(abcitypes.RequestInfo{})
+	require.NoError(t, app.Bootstrap())
 	state, err := jsonx.Marshal(&genesis.GenesisAppState{GovParams: ctrlertypes.DefaultGovParams()})
 	require.NoError(t, err)
 	app.InitChain(abcitypes.RequestInitChain{

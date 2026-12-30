@@ -99,7 +99,7 @@ func newTestBeatozApp(t *testing.T, wallets []*web3.Wallet) (*BeatozApp, *beatoz
 	btzClient.SetResponseCallback(func(*abcitypes.Request, *abcitypes.Response) {})
 	btzApp.SetLocalClient(btzClient)
 
-	btzApp.Info(abcitypes.RequestInfo{})
+	require.NoError(t, btzApp.Bootstrap())
 	btzApp.InitChain(abcitypes.RequestInitChain{
 		ChainId: btxcfg.ChainIdHex(),
 		ConsensusParams: &abcitypes.ConsensusParams{
@@ -247,6 +247,72 @@ func Test_InitChain(t *testing.T) {
 	_, genTotalSupply, err := checkRequestInitChain(req)
 	require.NoError(t, err)
 	require.Equal(t, "6000000000000000000", genTotalSupply.Dec())
+}
+
+func Test_InfoAfterInitChain(t *testing.T) {
+	cfg := config.DefaultConfig(chainId.Hex())
+	cfg.SetRoot(t.TempDir())
+	app := NewBeatozApp(cfg, log.NewNopLogger())
+	t.Cleanup(func() { require.NoError(t, app.Stop()) })
+	require.NoError(t, app.Bootstrap())
+
+	state, err := jsonx.Marshal(&genesis.GenesisAppState{GovParams: types.DefaultGovParams()})
+	require.NoError(t, err)
+	app.InitChain(abcitypes.RequestInitChain{
+		ChainId:         cfg.ChainIdHex(),
+		ConsensusParams: &abcitypes.ConsensusParams{Block: &abcitypes.BlockParams{MaxBytes: 22020096, MaxGas: 36_000_000}},
+		AppStateBytes:   state,
+		InitialHeight:   1,
+	})
+
+	lastBlockCtx := app.lastBlockCtx
+	appHash := lastBlockCtx.AppHash()
+	require.NotEmpty(t, appHash)
+
+	for range 2 {
+		resp := app.Info(abcitypes.RequestInfo{})
+		require.Zero(t, resp.LastBlockHeight)
+		require.Equal(t, []byte(appHash), resp.LastBlockAppHash)
+		require.Same(t, lastBlockCtx, app.lastBlockCtx)
+	}
+}
+
+func Test_BootstrapRestart(t *testing.T) {
+	app, client, _ := newTestBeatozApp(t, []*web3.Wallet{makeTestWallet(1)})
+	rootConfig := app.rootConfig
+	defer func() {
+		require.NoError(t, os.RemoveAll(filepath.Dir(rootConfig.RootDir)))
+		types.InitSigner(chainId)
+	}()
+
+	runTestBlock(t, app, client, nil)
+	before := app.Info(abcitypes.RequestInfo{})
+	require.EqualValues(t, 2, before.LastBlockHeight)
+
+	restarted := restartTestBeatozApp(t, app, UpgradeName, nil)
+	defer func() { require.NoError(t, restarted.Stop()) }()
+	require.NoError(t, restarted.Bootstrap())
+
+	after := restarted.Info(abcitypes.RequestInfo{})
+	require.Equal(t, before.LastBlockHeight, after.LastBlockHeight)
+	require.Equal(t, before.LastBlockAppHash, after.LastBlockAppHash)
+}
+
+func Test_BootstrapChainIDMismatch(t *testing.T) {
+	app, _, _ := newTestBeatozApp(t, []*web3.Wallet{makeTestWallet(1)})
+	rootConfig := app.rootConfig
+	defer func() {
+		require.NoError(t, os.RemoveAll(filepath.Dir(rootConfig.RootDir)))
+		types.InitSigner(chainId)
+	}()
+	require.NoError(t, app.Stop())
+
+	otherCfg := config.DefaultConfig("0x1234")
+	otherCfg.SetRoot(rootConfig.RootDir)
+	other := NewBeatozApp(otherCfg, log.NewNopLogger())
+	defer func() { require.NoError(t, other.Stop()) }()
+
+	require.ErrorContains(t, other.Bootstrap(), "chain_id is not same")
 }
 
 func Test_AppHash(t *testing.T) {
@@ -423,7 +489,7 @@ func Benchmark_TxLifeCycle(b *testing.B) {
 	btzClient := NewBeatozLocalClient(&tmsync.Mutex{}, nil, btzApp)
 	btzClient.SetResponseCallback(func(*abcitypes.Request, *abcitypes.Response) {})
 	btzApp.SetLocalClient(btzClient)
-	btzApp.Info(abcitypes.RequestInfo{})
+	require.NoError(b, btzApp.Bootstrap())
 	btzApp.InitChain(abcitypes.RequestInitChain{
 		ChainId: "bench-beatoz-app",
 		ConsensusParams: &abcitypes.ConsensusParams{
