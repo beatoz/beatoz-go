@@ -295,8 +295,17 @@ func (ctrler *BeatozApp) InitChain(req abcitypes.RequestInitChain) abcitypes.Res
 		panic(err)
 	}
 
+	reqChainId, err := uint256.FromHex(req.GetChainId())
+	if err != nil {
+		reqChainId, err = uint256.FromDecimal(req.GetChainId())
+	}
+	if err != nil || reqChainId.Hex() != ctrler.lastBlockCtx.ChainID() {
+		xerr := xerrors.NewOrdinary("chain_id is not same").Wrapf("genesis(%v), actual(%v)", ctrler.lastBlockCtx.ChainID(), req.GetChainId())
+		ctrler.logger.Error("wrong request", "error", xerr)
+		panic(xerr)
+	}
+
 	// set initial block info
-	ctrler.lastBlockCtx.SetChainID(req.GetChainId())
 	ctrler.lastBlockCtx.SetBlockSizeLimit(req.ConsensusParams.Block.MaxBytes)
 	ctrler.lastBlockCtx.SetBlockGasLimit(req.ConsensusParams.Block.MaxGas)
 	ctrler.lastBlockCtx.SetAppHash(appHash)

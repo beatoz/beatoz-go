@@ -491,7 +491,7 @@ func Benchmark_TxLifeCycle(b *testing.B) {
 	btzApp.SetLocalClient(btzClient)
 	require.NoError(b, btzApp.Bootstrap())
 	btzApp.InitChain(abcitypes.RequestInitChain{
-		ChainId: "bench-beatoz-app",
+		ChainId: btxcfg.ChainIdHex(),
 		ConsensusParams: &abcitypes.ConsensusParams{
 			Block: &abcitypes.BlockParams{
 				MaxBytes: 22020096,
