@@ -44,7 +44,7 @@ func newForkTestBeatozApp(t *testing.T, chainID string, wallets []*web3.Wallet) 
 	btzClient.SetResponseCallback(func(*abcitypes.Request, *abcitypes.Response) {})
 	btzApp.SetLocalClient(btzClient)
 
-	btzApp.Info(abcitypes.RequestInfo{})
+	require.NoError(t, btzApp.Bootstrap())
 	btzApp.InitChain(abcitypes.RequestInitChain{
 		ChainId: btxcfg.ChainIdHex(),
 		ConsensusParams: &abcitypes.ConsensusParams{

@@ -53,9 +53,8 @@ type BeatozApp struct {
 	localClient abcicli.Client
 	rootConfig  *cfg.Config
 
-	started int32
-	logger  log.Logger
-	mtx     sync.Mutex
+	logger log.Logger
+	mtx    sync.Mutex
 }
 
 func NewBeatozApp(config *cfg.Config, logger log.Logger) *BeatozApp {
@@ -151,8 +150,9 @@ func (ctrler *BeatozApp) SetLocalClient(client abcicli.Client) {
 
 	ctrler.localClient = client
 }
-func (ctrler *BeatozApp) Info(info abcitypes.RequestInfo) abcitypes.ResponseInfo {
-	ctrler.logger.Info("Info", "version", tmver.ABCIVersion, "AppVersion", version.String())
+
+func (ctrler *BeatozApp) Bootstrap() xerrors.XError {
+	ctrler.logger.Info("Bootstrap", "version", tmver.ABCIVersion, "AppVersion", version.String())
 
 	ctrler.lastBlockCtx = ctrler.metaDB.LastBlockContext()
 	if ctrler.lastBlockCtx == nil {
@@ -174,24 +174,22 @@ func (ctrler *BeatozApp) Info(info abcitypes.RequestInfo) abcitypes.ResponseInfo
 		ctrler.lastBlockCtx.SupplyHandler = ctrler.supplyCtrler
 		ctrler.lastBlockCtx.VPowerHandler = ctrler.vpowCtrler
 		ctrler.lastBlockCtx.UpgradeHandler = ctrler.upgradeCtrler
-	}
 
-	// get chain_id
-	if ctrler.lastBlockCtx.ChainID() != "" {
-		// it's not first time to run
 		var chainId *uint256.Int
+		var err error
 		_cidstr := ctrler.lastBlockCtx.ChainID()
 		if strings.HasPrefix(_cidstr, "0x") {
-			chainId = uint256.MustFromHex(_cidstr)
+			chainId, err = uint256.FromHex(_cidstr)
 		} else {
-			chainId = uint256.MustFromDecimal(_cidstr)
+			chainId, err = uint256.FromDecimal(_cidstr)
+		}
+		if err != nil {
+			return xerrors.NewOrdinary("invalid chain_id").Wrap(err)
 		}
 
 		if chainId.Cmp(ctrler.rootConfig.ChainId()) != 0 {
-			panic(fmt.Errorf("chain_id is not same: genesis(%v), actual(%v)", ctrler.rootConfig.ChainId(), chainId))
+			return xerrors.NewOrdinary("chain_id is not same").Wrapf("genesis(%v), actual(%v)", ctrler.rootConfig.ChainId(), chainId)
 		}
-	} else {
-		ctrler.lastBlockCtx.SetChainID(ctrler.rootConfig.ChainIdHex())
 	}
 
 	// Apply the ledger version for the next block according to IsBTIP45.
@@ -200,36 +198,30 @@ func (ctrler *BeatozApp) Info(info abcitypes.RequestInfo) abcitypes.ResponseInfo
 		ctrler.lastBlockCtx.Height()+1,
 	)
 	if xerr := ctrler.upgradeLedgerVersion(startupLedgerVersion); xerr != nil {
-		ctrler.logger.Error("failed to finalize startup ledger version", "version", startupLedgerVersion, "error", xerr)
-		panic(xerr)
+		return xerrors.NewOrdinary("failed to finalize startup ledger version").Wrapf("version %v", startupLedgerVersion).Wrap(xerr)
 	}
 
 	if ctrler.lastBlockCtx.Height() > 0 &&
 		types.IsBTIP61(ctrler.lastBlockCtx.ChainID(), ctrler.lastBlockCtx.Height()+1) {
 		if xerr := ctrler.govCtrler.InitMaxVotingStartDelayBlocks(); xerr != nil {
-			ctrler.logger.Error("failed to apply BTIP61 governance parameters", "error", xerr)
-			panic(xerr)
+			return xerrors.NewOrdinary("failed to apply BTIP61 governance parameters").Wrap(xerr)
 		}
 	}
 
 	if ctrler.lastBlockCtx.Height() > 0 &&
 		types.IsBTIP64(ctrler.lastBlockCtx.ChainID(), ctrler.lastBlockCtx.Height()+1) {
 		if xerr := ctrler.govCtrler.InitMinUpgradeDelayBlocks(); xerr != nil {
-			ctrler.logger.Error("failed to apply BTIP64 governance parameters", "error", xerr)
-			panic(xerr)
+			return xerrors.NewOrdinary("failed to apply BTIP64 governance parameters").Wrap(xerr)
 		}
 	}
 
 	if !types.IsBTIP64(ctrler.lastBlockCtx.ChainID(), ctrler.lastBlockCtx.Height()+1) {
 		if UpgradeName != "" {
-			xerr := xerrors.NewOrdinary("wrong binary").Wrapf("binary upgrade name %q before BTIP64", UpgradeName)
-			ctrler.logger.Error("failed to check upgrade binary", "error", xerr)
-			panic(xerr)
+			return xerrors.NewOrdinary("wrong binary").Wrapf("binary upgrade name %q before BTIP64", UpgradeName)
 		}
 	} else if ctrler.lastBlockCtx.Height() > 0 {
 		if xerr := ctrler.upgradeCtrler.CheckUpgradeBinary(ctrler.lastBlockCtx.Height()); xerr != nil {
-			ctrler.logger.Error("failed to check upgrade binary", "error", xerr)
-			panic(xerr)
+			return xerrors.NewOrdinary("failed to check upgrade binary").Wrap(xerr)
 		}
 	}
 
@@ -249,6 +241,10 @@ func (ctrler *BeatozApp) Info(info abcitypes.RequestInfo) abcitypes.ResponseInfo
 		"blockInterval", ctrler.rootConfig.Consensus.CreateEmptyBlocksInterval.String(),
 	)
 
+	return nil
+}
+
+func (ctrler *BeatozApp) Info(info abcitypes.RequestInfo) abcitypes.ResponseInfo {
 	return abcitypes.ResponseInfo{
 		Data:             "",
 		Version:          tmver.ABCIVersion,
@@ -299,8 +295,17 @@ func (ctrler *BeatozApp) InitChain(req abcitypes.RequestInitChain) abcitypes.Res
 		panic(err)
 	}
 
+	reqChainId, err := uint256.FromHex(req.GetChainId())
+	if err != nil {
+		reqChainId, err = uint256.FromDecimal(req.GetChainId())
+	}
+	if err != nil || reqChainId.Hex() != ctrler.lastBlockCtx.ChainID() {
+		xerr := xerrors.NewOrdinary("chain_id is not same").Wrapf("genesis(%v), actual(%v)", ctrler.lastBlockCtx.ChainID(), req.GetChainId())
+		ctrler.logger.Error("wrong request", "error", xerr)
+		panic(xerr)
+	}
+
 	// set initial block info
-	ctrler.lastBlockCtx.SetChainID(req.GetChainId())
 	ctrler.lastBlockCtx.SetBlockSizeLimit(req.ConsensusParams.Block.MaxBytes)
 	ctrler.lastBlockCtx.SetBlockGasLimit(req.ConsensusParams.Block.MaxGas)
 	ctrler.lastBlockCtx.SetAppHash(appHash)
