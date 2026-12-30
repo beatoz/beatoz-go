@@ -53,9 +53,8 @@ type BeatozApp struct {
 	localClient abcicli.Client
 	rootConfig  *cfg.Config
 
-	started int32
-	logger  log.Logger
-	mtx     sync.Mutex
+	logger log.Logger
+	mtx    sync.Mutex
 }
 
 func NewBeatozApp(config *cfg.Config, logger log.Logger) *BeatozApp {
@@ -175,11 +174,7 @@ func (ctrler *BeatozApp) Bootstrap() xerrors.XError {
 		ctrler.lastBlockCtx.SupplyHandler = ctrler.supplyCtrler
 		ctrler.lastBlockCtx.VPowerHandler = ctrler.vpowCtrler
 		ctrler.lastBlockCtx.UpgradeHandler = ctrler.upgradeCtrler
-	}
 
-	// get chain_id
-	if ctrler.lastBlockCtx.ChainID() != "" {
-		// it's not first time to run
 		var chainId *uint256.Int
 		var err error
 		_cidstr := ctrler.lastBlockCtx.ChainID()
@@ -195,8 +190,6 @@ func (ctrler *BeatozApp) Bootstrap() xerrors.XError {
 		if chainId.Cmp(ctrler.rootConfig.ChainId()) != 0 {
 			return xerrors.NewOrdinary("chain_id is not same").Wrapf("genesis(%v), actual(%v)", ctrler.rootConfig.ChainId(), chainId)
 		}
-	} else {
-		ctrler.lastBlockCtx.SetChainID(ctrler.rootConfig.ChainIdHex())
 	}
 
 	// Apply the ledger version for the next block according to IsBTIP45.
