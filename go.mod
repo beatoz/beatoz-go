@@ -11,6 +11,7 @@ require (
 	github.com/cosmos/iavl v1.3.0
 	github.com/ethereum/go-ethereum v1.13.15
 	github.com/gogo/protobuf v1.3.2
+	github.com/gorilla/websocket v1.5.0
 	github.com/holiman/uint256 v1.3.1
 	github.com/json-iterator/go v1.1.12
 	github.com/robaho/fixed v0.0.0-20250130054609-fd0e46fcd988
@@ -75,7 +76,6 @@ require (
 	github.com/google/btree v1.1.3 // indirect
 	github.com/google/go-cmp v0.6.0 // indirect
 	github.com/google/orderedcode v0.0.1 // indirect
-	github.com/gorilla/websocket v1.5.0 // indirect
 	github.com/grpc-ecosystem/go-grpc-middleware v1.4.0 // indirect
 	github.com/gtank/merlin v0.1.1 // indirect
 	github.com/hashicorp/hcl v1.0.0 // indirect

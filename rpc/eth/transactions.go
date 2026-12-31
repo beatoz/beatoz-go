@@ -152,11 +152,7 @@ func (in *ethIncludedTransaction) transaction() *ethTransaction {
 // Index reads can panic on database errors.
 // Limit recovery to index calls so panics from other stores still propagate.
 func ethIndexCall[T any](operation string, call func() (*T, error)) (result *T, err error) {
-	defer func() {
-		if failure := recover(); failure != nil {
-			err = fmt.Errorf("transaction index %s failed: %v", operation, failure)
-		}
-	}()
+	defer recoverError(&err, "transaction index %s failed", operation)
 	return call()
 }
 

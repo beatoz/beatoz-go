@@ -29,7 +29,10 @@ func ethCommandHome(t *testing.T, toml string) string {
 		genesisHash, privValSecretFeederAddr = savedHash, savedFeeder
 	})
 	rootConfig, logger, initParams = cfg.DefaultConfig(), tmlog.NewNopLogger(), DefaultInitParams()
-	for _, key := range []string{"LADDR", "CORS", "CORS_ALLOWED_ORIGINS", "MAX_OPEN_CONNECTIONS"} {
+	for _, key := range []string{
+		"LADDR", "CORS", "CORS_ALLOWED_ORIGINS", "MAX_OPEN_CONNECTIONS",
+		"WS_LADDR", "WS_ALLOWED_ORIGINS", "WS_MAX_OPEN_CONNECTIONS", "WS_MAX_SUBSCRIPTIONS_PER_CONNECTION",
+	} {
 		t.Setenv("BEATOZ_ETH_RPC_"+key, "")
 	}
 
@@ -47,27 +50,57 @@ func TestEthRPCStartConfig(t *testing.T) {
 	t.Setenv("BEATOZ_HOME", "")
 	const oldConfig = "moniker = 'old'\n"
 	const section = "[eth_rpc]\nladdr = ':1234'\ncors_allowed_origins = ['https://file']\nmax_open_connections = 8\n"
+	const wsSettings = "ws_laddr = ':1235'\nws_allowed_origins = ['https://file']\nws_max_open_connections = 4\nws_max_subscriptions_per_connection = 5\n"
 	const corsEnv = " https://wallet.example, ,\tchrome-extension://abc,\n* ,"
 	origins := []string{"https://wallet.example", "chrome-extension://abc", "*"}
 	for _, tt := range []struct {
 		name, toml, address, cors, alias, cap string
+		wsEnv                                 bool
 		flags                                 []string
 		want                                  cfg.EthRPCConfig
 		badSetting                            string
 	}{
 		{name: "old TOML", toml: oldConfig, want: cfg.DefaultEthRPCConfig()},
-		{name: "env only", toml: oldConfig, address: ":8545", cors: corsEnv, cap: "7",
-			want: cfg.EthRPCConfig{ListenAddress: ":8545", CORSAllowedOrigins: origins, MaxOpenConnections: 7}},
+		{name: "env only", toml: oldConfig, address: ":8545", cors: corsEnv, cap: "7", wsEnv: true,
+			want: cfg.EthRPCConfig{
+				ListenAddress:                   ":8545",
+				CORSAllowedOrigins:              origins,
+				MaxOpenConnections:              7,
+				WSListenAddress:                 ":8546",
+				WSAllowedOrigins:                []string{"https://ws-one", "https://ws-two"},
+				WSMaxOpenConnections:            11,
+				WSMaxSubscriptionsPerConnection: 12,
+			}},
 		{name: "legacy CORS alone is ignored", toml: oldConfig, alias: "https://legacy.example",
 			want: cfg.EthRPCConfig{CORSAllowedOrigins: []string{}, MaxOpenConnections: 64}},
 		{name: "TOML", toml: section, want: cfg.EthRPCConfig{ListenAddress: ":1234", CORSAllowedOrigins: []string{"https://file"}, MaxOpenConnections: 8}},
-		{name: "env over TOML", toml: section, address: "tcp://[::1]:0", cors: corsEnv, cap: "7",
-			want: cfg.EthRPCConfig{ListenAddress: "tcp://[::1]:0", CORSAllowedOrigins: origins, MaxOpenConnections: 7}},
-		{name: "flags over env", toml: section, address: ":2", cors: "*", cap: "9",
-			flags: []string{"--eth_rpc.laddr=", "--eth_rpc.cors_allowed_origins= https://one,https://two", "--eth_rpc.max_open_connections=1"},
-			want:  cfg.EthRPCConfig{CORSAllowedOrigins: []string{"https://one", "https://two"}, MaxOpenConnections: 1}},
+		{name: "env over TOML", toml: section + wsSettings, address: "tcp://[::1]:0", cors: corsEnv, cap: "7", wsEnv: true,
+			want: cfg.EthRPCConfig{
+				ListenAddress:                   "tcp://[::1]:0",
+				CORSAllowedOrigins:              origins,
+				MaxOpenConnections:              7,
+				WSListenAddress:                 ":8546",
+				WSAllowedOrigins:                []string{"https://ws-one", "https://ws-two"},
+				WSMaxOpenConnections:            11,
+				WSMaxSubscriptionsPerConnection: 12,
+			}},
+		{name: "flags over env", toml: section + wsSettings, address: ":2", cors: "*", cap: "9", wsEnv: true,
+			flags: []string{"--eth_rpc.laddr=", "--eth_rpc.cors_allowed_origins= https://one,https://two", "--eth_rpc.max_open_connections=1",
+				"--eth_rpc.ws_laddr=:9001", "--eth_rpc.ws_allowed_origins=https://flag", "--eth_rpc.ws_max_open_connections=2", "--eth_rpc.ws_max_subscriptions_per_connection=3"},
+			want: cfg.EthRPCConfig{
+				CORSAllowedOrigins:              []string{"https://one", "https://two"},
+				MaxOpenConnections:              1,
+				WSListenAddress:                 ":9001",
+				WSAllowedOrigins:                []string{"https://flag"},
+				WSMaxOpenConnections:            2,
+				WSMaxSubscriptionsPerConnection: 3,
+			}},
 		{name: "empty CORS flag", toml: section, cors: "*", flags: []string{"--eth_rpc.cors_allowed_origins="},
 			want: cfg.EthRPCConfig{ListenAddress: ":1234", CORSAllowedOrigins: []string{}, MaxOpenConnections: 8}},
+		{name: "WebSocket flags", toml: oldConfig, flags: []string{"--eth_rpc.ws_laddr=:8546", "--eth_rpc.ws_allowed_origins=https://one,*", "--eth_rpc.ws_max_open_connections=3", "--eth_rpc.ws_max_subscriptions_per_connection=2"},
+			want: cfg.EthRPCConfig{CORSAllowedOrigins: []string{}, MaxOpenConnections: 64, WSListenAddress: ":8546", WSAllowedOrigins: []string{"https://one", "*"}, WSMaxOpenConnections: 3, WSMaxSubscriptionsPerConnection: 2}},
+		{name: "bad WebSocket cap", flags: []string{"--eth_rpc.ws_laddr=:8546", "--eth_rpc.ws_max_open_connections=0"}, badSetting: "eth_rpc.ws_max_open_connections"},
+		{name: "bad subscription cap", flags: []string{"--eth_rpc.ws_laddr=:8546", "--eth_rpc.ws_max_subscriptions_per_connection=-1"}, badSetting: "eth_rpc.ws_max_subscriptions_per_connection"},
 		{name: "bad address", address: "missing-port", badSetting: "eth_rpc.laddr"},
 		{name: "bad cap while disabled", cap: "0", badSetting: "eth_rpc.max_open_connections"},
 		{name: "malformed cap", cap: "invalid", badSetting: "eth_rpc.max_open_connections"},
@@ -79,12 +112,23 @@ func TestEthRPCStartConfig(t *testing.T) {
 				t.Setenv("BEATOZ_ETH_RPC_CORS", tt.alias)
 				t.Setenv("BEATOZ_ETH_RPC_CORS_ALLOWED_ORIGINS", tt.cors)
 				t.Setenv("BEATOZ_ETH_RPC_MAX_OPEN_CONNECTIONS", tt.cap)
+				if tt.wsEnv {
+					t.Setenv("BEATOZ_ETH_RPC_WS_LADDR", ":8546")
+					t.Setenv("BEATOZ_ETH_RPC_WS_ALLOWED_ORIGINS", "https://ws-one,https://ws-two")
+					t.Setenv("BEATOZ_ETH_RPC_WS_MAX_OPEN_CONNECTIONS", "11")
+					t.Setenv("BEATOZ_ETH_RPC_WS_MAX_SUBSCRIPTIONS_PER_CONNECTION", "12")
+				}
 				t.Setenv("BEATOZ_VALIDATOR_SECRET", "test-secret")
 
 				stop := errors.New("provider reached")
 				root := testRootCmd()
 				root.AddCommand(NewRunNodeCmd(func(c *cfg.Config, secret []byte, _ tmlog.Logger) (*tmnode.Node, error) {
-					require.Equal(t, tt.want, c.EthRPC)
+					want := tt.want
+					if want.WSAllowedOrigins == nil {
+						want.WSAllowedOrigins = []string{}
+						want.WSMaxOpenConnections, want.WSMaxSubscriptionsPerConnection = 100, 100
+					}
+					require.Equal(t, want, c.EthRPC)
 					return nil, stop
 				}))
 				// Invalid settings must fail even before the missing genesis file is opened.
@@ -125,13 +169,17 @@ func TestEthRPCInitWithEnv(t *testing.T) {
 		require.Equal(t, "", v.Get("eth_rpc.laddr"))
 		require.Empty(t, v.Get("eth_rpc.cors_allowed_origins"))
 		require.Equal(t, 64, v.GetInt("eth_rpc.max_open_connections"))
+		require.Equal(t, "", v.Get("eth_rpc.ws_laddr"))
+		require.Empty(t, v.Get("eth_rpc.ws_allowed_origins"))
+		require.Equal(t, 100, v.GetInt("eth_rpc.ws_max_open_connections"))
+		require.Equal(t, 100, v.GetInt("eth_rpc.ws_max_subscriptions_per_connection"))
 	}
 }
 
 type failingEthRPCServer struct{}
 
-func (failingEthRPCServer) Addr() net.Addr {
-	return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 8545}
+func (failingEthRPCServer) ListenAddresses() (net.Addr, net.Addr) {
+	return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 8545}, &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 8546}
 }
 
 func (failingEthRPCServer) Serve() error { return errors.New("accept failed") }
@@ -142,8 +190,8 @@ func TestServeEthRPCLogsFailure(t *testing.T) {
 
 	lines := strings.Split(strings.TrimSpace(output.String()), "\n")
 	require.Len(t, lines, 2)
-	require.JSONEq(t, `{"level":"info","_msg":"Starting Ethereum RPC","address":"127.0.0.1:8545"}`, lines[0])
-	require.JSONEq(t, `{"level":"error","_msg":"Ethereum RPC server stopped unexpectedly","address":"127.0.0.1:8545","error":"accept failed"}`, lines[1])
+	require.JSONEq(t, `{"level":"info","_msg":"Starting Ethereum RPC","address":"127.0.0.1:8545","ws_address":"127.0.0.1:8546"}`, lines[0])
+	require.JSONEq(t, `{"level":"error","_msg":"Ethereum RPC server stopped unexpectedly","address":"127.0.0.1:8545","ws_address":"127.0.0.1:8546","error":"accept failed"}`, lines[1])
 }
 
 func TestEthRPCStartupFailureStopsNode(t *testing.T) {

@@ -51,7 +51,20 @@ func Test_InitConfig(t *testing.T) {
 	config, err := os.ReadFile(filepath.Join(rootConfig.RootDir, "config", "config.toml"))
 	require.NoError(t, err)
 	appConfigSection := []byte("\n# Beatoz application options\n[app]\nquery_timeout = \"2s\"\n")
-	appConfigSection = append(appConfigSection, "\n# Ethereum JSON-RPC over HTTP. An empty listen address disables the server.\n[eth_rpc]\nladdr = \"\"\ncors_allowed_origins = []\nmax_open_connections = 64\n"...)
+	appConfigSection = append(appConfigSection, `
+# Ethereum JSON-RPC. An empty listen address disables that transport.
+[eth_rpc]
+laddr = ""
+cors_allowed_origins = []
+max_open_connections = 64
+# Enabling WebSocket uses one Tendermint rpc.max_subscription_clients slot.
+# Example WebSocket listen address: "127.0.0.1:8546".
+ws_laddr = ""
+# Origins match exactly. "*" allows any origin. Requests without Origin are accepted.
+ws_allowed_origins = []
+ws_max_open_connections = 100
+ws_max_subscriptions_per_connection = 100
+`...)
 	require.Equal(t, append(tmConfig, appConfigSection...), config)
 
 	viper.Reset()

@@ -149,7 +149,7 @@ func requestLimits(body []byte) (json.RawMessage, string) {
 	return nil, msg.limitError()
 }
 
-func writeRequestLimitError(w http.ResponseWriter, batchID json.RawMessage, message string) {
+func requestLimitResponse(batchID json.RawMessage, message string) ([]byte, error) {
 	type rpcError struct {
 		Code    int    `json:"code"`
 		Message string `json:"message"`
@@ -164,7 +164,11 @@ func writeRequestLimitError(w http.ResponseWriter, batchID json.RawMessage, mess
 	if batchID != nil {
 		reply = []rpcResponse{response}
 	}
-	body, err := json.Marshal(reply)
+	return json.Marshal(reply)
+}
+
+func writeRequestLimitError(w http.ResponseWriter, batchID json.RawMessage, message string) {
+	body, err := requestLimitResponse(batchID, message)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return

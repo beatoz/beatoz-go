@@ -38,7 +38,8 @@ type PeerMock struct {
 
 	Pass []byte
 
-	ethServer *eth.HTTPServer
+	ethServer *eth.Servers
+	logger    tmlog.Logger
 }
 
 func NewPeerMock(id int, p2pPort, rpcPort int, logLevel string) *PeerMock {
@@ -48,6 +49,7 @@ func NewPeerMock(id int, p2pPort, rpcPort int, logLevel string) *PeerMock {
 	config.P2P.ListenAddress = fmt.Sprintf("tcp://127.0.0.1:%d", p2pPort)
 	config.RPC.ListenAddress = fmt.Sprintf("tcp://127.0.0.1:%d", rpcPort)
 	config.EthRPC.ListenAddress = fmt.Sprintf("127.0.0.1:%d", 38545+id)
+	config.EthRPC.WSListenAddress = fmt.Sprintf("127.0.0.1:%d", 38645+id)
 	config.Config.Moniker = fmt.Sprintf("peer-%v@%v", id, config.ChainId())
 	config.SetRoot(filepath.Join(os.TempDir(), fmt.Sprintf("beatoz_test_%v", id)))
 	_ = os.RemoveAll(config.RootDir) // reset root directory
@@ -129,7 +131,12 @@ func (peer *PeerMock) Create() error {
 		logger, _ = tmflags.ParseLogLevel(peer.Config.LogLevel, logger, tmcfg.DefaultLogLevel)
 	}
 
+	peer.logger = logger
 	peer.Config.RPC.MaxSubscriptionClients = 501
+	if peer.Config.EthRPC.WSListenAddress != "" {
+		// The dispatcher shares this limit with the 500 concurrent commit clients.
+		peer.Config.RPC.MaxSubscriptionClients++
+	}
 	peer.Config.RPC.MaxSubscriptionsPerClient = 100
 	peer.Config.RPC.SubscriptionBufferSize = 10000
 	//peer.Config.Mempool.Version = "v1"
@@ -147,7 +154,7 @@ func (peer *PeerMock) Start() error {
 		return fmt.Errorf("failed to start beatoz: %w", err)
 	}
 	var err error
-	peer.ethServer, err = rpc.PrepareEthRPC(peer.nd, peer.Config.EthRPC)
+	peer.ethServer, err = rpc.PrepareEthRPC(peer.nd, peer.Config.EthRPC, peer.logger)
 	if err != nil {
 		peer.Stop()
 		return fmt.Errorf("failed to start Ethereum RPC: %w", err)
@@ -166,7 +173,22 @@ func (peer *PeerMock) EthRPCURL() string {
 	if peer.ethServer == nil {
 		return ""
 	}
-	return "http://" + peer.ethServer.Addr().String()
+	addr, _ := peer.ethServer.ListenAddresses()
+	if addr == nil {
+		return ""
+	}
+	return "http://" + addr.String()
+}
+
+func (peer *PeerMock) EthWSURL() string {
+	if peer.ethServer == nil {
+		return ""
+	}
+	_, addr := peer.ethServer.ListenAddresses()
+	if addr == nil {
+		return ""
+	}
+	return "ws://" + addr.String()
 }
 
 func (peer *PeerMock) Stop() {
