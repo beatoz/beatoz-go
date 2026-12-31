@@ -42,7 +42,9 @@ func TestPrepareEthRPC(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, server.Shutdown()) })
 
 	// A bind collision must fail before installing the node's RPC environment.
-	settings.ListenAddress = server.Addr().String()
+	httpAddr, wsAddr := server.ListenAddresses()
+	require.Nil(t, wsAddr)
+	settings.ListenAddress = httpAddr.String()
 	n.config.RPC.ListenAddress = ""
 	other, err := PrepareEthRPC(n, settings, logger)
 	var bindErr *net.OpError
@@ -76,7 +78,9 @@ func TestPrepareWebSocketListeners(t *testing.T) {
 	require.NoError(t, err)
 	require.Nil(t, wsOnly.HTTP)
 	require.Equal(t, 1, bus.NumClients())
-	settings.WSListenAddress = wsOnly.Addr().String()
+	httpAddr, wsAddr := wsOnly.ListenAddresses()
+	require.Nil(t, httpAddr)
+	settings.WSListenAddress = wsAddr.String()
 	reserved, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 	settings.ListenAddress = reserved.Addr().String()

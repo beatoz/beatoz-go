@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ethereum/go-ethereum/common"
@@ -21,7 +22,9 @@ import (
 )
 
 type wsHub struct {
+	serving    atomic.Bool
 	mtx        sync.Mutex
+	height     int64 // Last height covered by the dispatcher, -1 until initialized.
 	clients    map[*wsClient]struct{}
 	bus        tmtypes.EventBusSubscriber
 	subscriber string
@@ -31,6 +34,7 @@ type wsHub struct {
 
 func newWSHub(bus tmtypes.EventBusSubscriber, logger tmlog.Logger) *wsHub {
 	return &wsHub{
+		height:     -1,
 		bus:        bus,
 		subscriber: "eth-ws-" + string(gethrpc.NewID()),
 		logger:     logger,
@@ -40,15 +44,27 @@ func newWSHub(bus tmtypes.EventBusSubscriber, logger tmlog.Logger) *wsHub {
 }
 
 func wsLatestHeight() (height int64, err error) {
-	defer wsStoreError(&err)
+	defer recoverError(&err, "read committed state")
 	return ethLatestHeight(ethTMContext())
 }
 
-// Store reads may panic on corrupt records. The dispatcher must survive the failed height.
-func wsStoreError(err *error) {
-	if failure := recover(); failure != nil {
-		*err = fmt.Errorf("read committed state: %v", failure)
+func wsGenesisStartHeight() (first int64, err error) {
+	defer recoverError(&err, "confirm genesis start height")
+	ctx := ethTMContext()
+	initial, err := ethLogInitialHeight(ctx)
+	if err != nil {
+		return 0, err
 	}
+	first = max(1, initial)
+	latest, err := tmrpccore.Block(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	// The first block can reach the store before the application commits it.
+	if latest.Block != nil && latest.Block.Height > first {
+		return 0, errors.New("committed height unavailable")
+	}
+	return first, nil
 }
 
 func (h *wsHub) subscribe(ctx context.Context) (tmtypes.Subscription, error) {
@@ -68,48 +84,77 @@ func (h *wsHub) run(ctx context.Context, sub tmtypes.Subscription) {
 		defer cancel()
 		h.unsubscribe(cleanup)
 	}()
-	var last int64
+	var retry <-chan time.Time
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-sub.Out():
-		case <-sub.Cancelled():
-			// The bus retains the client/query registration after an overflow.
-			h.unsubscribe(ctx)
-			failing := false
-			for ctx.Err() == nil {
-				var err error
-				sub, err = h.subscribe(ctx)
-				if err == nil {
-					if failing {
-						h.logger.Info("WebSocket event bus subscription recovered")
-					}
-					break
-				}
-				if !failing && ctx.Err() == nil {
-					h.logger.Error("WebSocket event bus resubscribe failed", "error", err)
-					failing = true
-				}
-				select {
-				case <-ctx.Done():
-					return
-				case <-time.After(100 * time.Millisecond):
-				}
+		case msg := <-sub.Out():
+			event, ok := msg.Data().(tmtypes.EventDataNewBlock)
+			if ok && event.Block != nil && h.publish(ctx, event.Block.Height) {
+				retry = nil
 			}
+			continue
+		case <-sub.Cancelled():
+			sub = h.resubscribe(ctx)
+			if sub == nil {
+				return
+			}
+		case <-retry:
 		}
-		if ctx.Err() != nil {
-			return
+		h.mtx.Lock()
+		known := h.height
+		h.mtx.Unlock()
+		// Subscribers can miss blocks only after Serve starts and a height is established.
+		if !h.serving.Load() || known < 0 {
+			continue
 		}
-		last = h.publish(ctx, last)
+		height, err := h.latest()
+		if err == nil && height < known {
+			err = fmt.Errorf("committed height %d below dispatcher height %d", height, known)
+		}
+		if err != nil {
+			if retry == nil {
+				h.logger.Error("WebSocket committed height unavailable", "error", err)
+			}
+			retry = time.After(100 * time.Millisecond)
+			continue
+		}
+		retry = nil
+		h.publish(ctx, height)
 	}
+}
+
+func (h *wsHub) resubscribe(ctx context.Context) tmtypes.Subscription {
+	// The bus retains the client/query registration after an overflow.
+	h.unsubscribe(ctx)
+	failing := false
+	for ctx.Err() == nil {
+		sub, err := h.subscribe(ctx)
+		if err == nil {
+			if failing {
+				h.logger.Info("WebSocket event bus subscription recovered")
+			}
+			return sub
+		}
+		if !failing && ctx.Err() == nil {
+			h.logger.Error("WebSocket event bus resubscribe failed", "error", err)
+			failing = true
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	return nil
 }
 
 type wsSubscription struct {
 	sub    *gethrpc.Subscription
 	client *wsClient
 	filter *ethLogFilter
-	first  int64
+	first  uint64
 	ready  <-chan struct{}
 }
 
@@ -124,9 +169,15 @@ func (s *wsSubscription) active() bool {
 	}
 }
 
-func (h *wsHub) snapshot() ([]*wsSubscription, int64, error) {
+func (h *wsHub) snapshot(height int64) ([]*wsSubscription, int64, bool) {
 	h.mtx.Lock()
 	defer h.mtx.Unlock()
+	last := h.height
+	if height <= last || height <= 0 {
+		return nil, last, false
+	}
+	// Subscribers added after this snapshot start with the next range.
+	h.height = height
 	var subs []*wsSubscription
 	for c := range h.clients {
 		c.mtx.Lock()
@@ -137,36 +188,21 @@ func (h *wsHub) snapshot() ([]*wsSubscription, int64, error) {
 		}
 		c.mtx.Unlock()
 	}
-	if len(subs) == 0 {
-		return nil, 0, nil
-	}
-	latest, err := h.latest()
-	return subs, latest, err
+	return subs, last, true
 }
 
-func (h *wsHub) publish(ctx context.Context, last int64) int64 {
-	subs, latest, err := h.snapshot()
-	if err != nil {
-		h.logger.Error("WebSocket committed height unavailable", "error", err)
-		closeWSSubscriptions(subs)
-		return last
-	}
-	if len(subs) == 0 {
-		return last
-	}
-	first := subs[0].first
-	for _, s := range subs {
-		first = min(first, s.first)
-	}
-	for height := max(last+1, first); height <= latest && ctx.Err() == nil; height++ {
+func (h *wsHub) publish(ctx context.Context, latest int64) bool {
+	subs, height, advanced := h.snapshot(latest)
+	for height < latest && ctx.Err() == nil {
+		height++
+		skipTo := latest
 		var heads, logs []*wsSubscription
-		var future bool
 		for _, s := range subs {
 			if !s.active() {
 				continue
 			}
-			if s.first > height {
-				future = true
+			if uint64(height) < s.first {
+				skipTo = min(skipTo, int64(s.first-1))
 				continue
 			}
 			if s.filter == nil {
@@ -176,9 +212,8 @@ func (h *wsHub) publish(ctx context.Context, last int64) int64 {
 			}
 		}
 		if len(heads)+len(logs) == 0 {
-			if !future {
-				break
-			}
+			// Skip through the last unwanted height, or the end of the range.
+			height = skipTo
 			continue
 		}
 		if err := h.publishWSBlock(ctx, height, heads, logs); err != nil && ctx.Err() == nil {
@@ -187,7 +222,7 @@ func (h *wsHub) publish(ctx context.Context, last int64) int64 {
 			closeWSSubscriptions(logs)
 		}
 	}
-	return max(last, latest)
+	return advanced
 }
 
 // Shadow the body-only fields while retaining the HTTP header's exact encodings.
@@ -213,14 +248,8 @@ func closeWSSubscriptions(subs []*wsSubscription) {
 	}
 }
 
-func recoverWSPublish(height int64, err *error) {
-	if failure := recover(); failure != nil {
-		*err = fmt.Errorf("publish block %d: %v", height, failure)
-	}
-}
-
 func wsHeaderPayload(ctx *tmrpctypes.Context, height int64, block *ethBlock) (payload []byte, err error) {
-	defer recoverWSPublish(height, &err)
+	defer recoverError(&err, "publish block %d", height)
 	params, err := ethGovParams(ctx, height)
 	if err != nil {
 		return nil, err
@@ -230,7 +259,7 @@ func wsHeaderPayload(ctx *tmrpctypes.Context, height int64, block *ethBlock) (pa
 }
 
 func (h *wsHub) publishWSBlock(ctx context.Context, height int64, heads, logs []*wsSubscription) (err error) {
-	defer recoverWSPublish(height, &err)
+	defer recoverError(&err, "publish block %d", height)
 	tmctx := &tmrpctypes.Context{HTTPReq: (&http.Request{}).WithContext(ctx)}
 	block, err := tmrpccore.Block(tmctx, &height)
 	if err != nil {
@@ -318,24 +347,28 @@ func (c *wsClient) prune() {
 	c.queue = kept
 }
 
-func (c *wsClient) enqueue(s *wsSubscription, payload json.RawMessage) bool {
+func (c *wsClient) enqueue(s *wsSubscription, payload json.RawMessage) {
 	c.mtx.Lock()
-	defer c.mtx.Unlock()
 	if !s.active() {
-		return false
+		c.mtx.Unlock()
+		return
 	}
-	n := wsNotification{s, payload}
+	n := wsNotification{
+		sub:     s,
+		payload: payload,
+	}
 	if n.size() > wsQueueBytes-c.queuedBytes {
+		c.mtx.Unlock()
 		c.close()
-		return false
+		return
 	}
 	c.queue = append(c.queue, n)
 	c.queuedBytes += n.size()
+	c.mtx.Unlock()
 	select {
 	case c.wake <- struct{}{}:
 	default:
 	}
-	return true
 }
 
 func (c *wsClient) deliver() {

@@ -10,6 +10,12 @@ import (
 	coretypes "github.com/tendermint/tendermint/rpc/core/types"
 )
 
+func recoverError(err *error, format string, args ...any) {
+	if failure := recover(); failure != nil {
+		*err = fmt.Errorf("%s: %v", fmt.Sprintf(format, args...), failure)
+	}
+}
+
 func ethQuantityInt64(n int64) (hexutil.Uint64, error) {
 	if n < 0 {
 		return 0, fmt.Errorf("negative Ethereum quantity: %d", n)

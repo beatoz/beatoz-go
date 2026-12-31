@@ -173,7 +173,11 @@ func (peer *PeerMock) EthRPCURL() string {
 	if peer.ethServer == nil {
 		return ""
 	}
-	return "http://" + peer.ethServer.Addr().String()
+	addr, _ := peer.ethServer.ListenAddresses()
+	if addr == nil {
+		return ""
+	}
+	return "http://" + addr.String()
 }
 
 func (peer *PeerMock) EthWSURL() string {

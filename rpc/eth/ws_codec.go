@@ -1,7 +1,6 @@
 package eth
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -28,17 +27,23 @@ const (
 
 type wsFrame struct {
 	done             chan struct{}
+	doneOnce         sync.Once
 	silent           bool
 	hasSubscriptions bool
 }
 
+func (f *wsFrame) finish() {
+	f.doneOnce.Do(func() { close(f.done) })
+}
+
 type wsClient struct {
-	socket   *websocket.Conn
-	hub      *wsHub
-	limit    int
-	ctx      context.Context
-	cancel   context.CancelFunc
-	writeMtx sync.Mutex
+	socket     *websocket.Conn
+	hub        *wsHub
+	limit      int
+	ctx        context.Context
+	cancel     context.CancelFunc
+	parseFrame func(json.RawMessage) (json.RawMessage, bool)
+	writeMtx   sync.Mutex
 	// mtx protects the current request, its subscriptions and the notification queue.
 	mtx           sync.Mutex
 	frame         *wsFrame
@@ -57,6 +62,7 @@ func newWSClient(parent context.Context, conn *websocket.Conn, hub *wsHub, limit
 		limit:         limit,
 		ctx:           ctx,
 		cancel:        cancel,
+		parseFrame:    wsRequestFrame,
 		subscriptions: make(map[gethrpc.ID]*wsSubscription),
 		wake:          make(chan struct{}, 1),
 	}
@@ -151,11 +157,11 @@ func (c *wsClient) encode(v any, _ bool) error {
 	defer c.writeMtx.Unlock()
 	c.mtx.Lock()
 	frame := c.frame
+	if frame != nil && !frame.hasSubscriptions {
+		defer frame.finish()
+	}
 	c.prune()
 	c.mtx.Unlock()
-	if frame != nil && !frame.hasSubscriptions {
-		defer close(frame.done)
-	}
 	if frame != nil && frame.silent {
 		return nil
 	}
@@ -167,12 +173,23 @@ func (c *wsClient) encode(v any, _ bool) error {
 	return c.write(data)
 }
 
-func (c *wsClient) decode(v any) error {
+func (c *wsClient) writeError(parts ...[]byte) error {
+	c.writeMtx.Lock()
+	defer c.writeMtx.Unlock()
+	return c.write(parts...)
+}
+
+func (c *wsClient) decode(v any) (err error) {
+	defer func() {
+		if err != nil {
+			c.cancel()
+		}
+	}()
+	defer recoverError(&err, "decode WebSocket request")
 	// One running frame plus one read-ahead frame bounds pipelined request memory.
 	for {
 		_, data, err := c.socket.ReadMessage()
 		if err != nil {
-			c.cancel()
 			return err
 		}
 		c.mtx.Lock()
@@ -188,29 +205,33 @@ func (c *wsClient) decode(v any) error {
 		c.mtx.Lock()
 		c.frame = nil
 		c.mtx.Unlock()
-		if id, msg := requestLimits(data); msg != "" {
+		var raw json.RawMessage
+		if err := json.Unmarshal(data, &raw); err != nil {
+			message, _ := json.Marshal(err.Error())
+			if err := c.writeError([]byte(`{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":`), message, []byte("}}")); err != nil {
+				return err
+			}
+			continue
+		}
+		if id, msg := requestLimits(raw); msg != "" {
 			reply, err := requestLimitResponse(id, msg)
 			if err != nil {
 				return err
 			}
-			c.writeMtx.Lock()
-			err = c.write(reply)
-			c.writeMtx.Unlock()
-			if err != nil {
+			if err := c.writeError(reply); err != nil {
 				return err
 			}
 			continue
 		}
-		var raw json.RawMessage
-		if err := json.NewDecoder(bytes.NewReader(data)).Decode(&raw); err != nil {
-			return err
-		}
-		raw, silent := wsRequestFrame(raw)
+		raw, silent := c.parseFrame(raw)
 		if raw == nil {
 			continue
 		}
 		c.mtx.Lock()
-		c.frame = &wsFrame{done: make(chan struct{}), silent: silent}
+		c.frame = &wsFrame{
+			done:   make(chan struct{}),
+			silent: silent,
+		}
 		c.mtx.Unlock()
 		*(v.(*json.RawMessage)) = raw
 		return nil
@@ -310,53 +331,69 @@ func wsFilterEntries(filter *ethLogFilter) int {
 	return entries
 }
 
+// Caller holds c.mtx.
+func (c *wsClient) checkSubscription(entries int) error {
+	if err := c.ctx.Err(); err != nil {
+		return err
+	}
+	c.prune()
+	if len(c.subscriptions) >= c.limit {
+		return ethLimitExceeded("subscription limit reached")
+	}
+	if entries > wsMaxFilterEntries-c.filterEntries {
+		return ethLimitExceeded("subscription filters exceed the limit of %d entries per connection", wsMaxFilterEntries)
+	}
+	return nil
+}
+
 func (api *wsAPI) add(ctx context.Context, filter *ethLogFilter) (*gethrpc.Subscription, error) {
 	c := api.c
-	// Serialize the start-height sample with the dispatcher's subscriber snapshot.
-	c.hub.mtx.Lock()
-	defer c.hub.mtx.Unlock()
-	c.mtx.Lock()
-	c.prune()
-	atLimit := len(c.subscriptions) >= c.limit
+	h := c.hub
 	entries := wsFilterEntries(filter)
-	overBudget := entries > wsMaxFilterEntries-c.filterEntries
+	c.mtx.Lock()
+	err := c.checkSubscription(entries)
 	c.mtx.Unlock()
-	if err := c.ctx.Err(); err != nil {
-		return nil, err
-	}
-	if atLimit {
-		return nil, ethLimitExceeded("subscription limit reached")
-	}
-	if overBudget {
-		return nil, ethLimitExceeded("subscription filters exceed the limit of %d entries per connection", wsMaxFilterEntries)
-	}
-	latest, err := c.hub.latest()
 	if err != nil {
 		return nil, err
 	}
-	first := latest + 1
-	if latest == 0 {
-		initial, err := ethLogInitialHeight(ethTMContext())
+	height, err := h.latest()
+	if err != nil {
+		return nil, err
+	}
+	if height == 0 {
+		first, err := wsGenesisStartHeight()
 		if err != nil {
 			return nil, err
 		}
-		first = max(first, initial)
+		height = first - 1
 	}
+
+	h.mtx.Lock()
+	defer h.mtx.Unlock()
 	c.mtx.Lock()
 	defer c.mtx.Unlock()
-	if err := c.ctx.Err(); err != nil {
+	if err := c.checkSubscription(entries); err != nil {
 		return nil, err
+	}
+	if h.height < 0 {
+		h.height = height
 	}
 	frame := c.frame
 	if !frame.hasSubscriptions {
 		// An oversized batch writes its reply before registering subscriptions.
 		// Its call context ends after registration and the final write.
 		frame.hasSubscriptions = true
-		context.AfterFunc(ctx, func() { close(frame.done) })
+		context.AfterFunc(ctx, frame.finish)
 	}
 	n, _ := gethrpc.NotifierFromContext(ctx)
 	sub := n.CreateSubscription()
-	c.subscriptions[sub.ID] = &wsSubscription{sub: sub, first: first, client: c, filter: filter, ready: frame.done}
+	c.subscriptions[sub.ID] = &wsSubscription{
+		sub:    sub,
+		client: c,
+		filter: filter,
+		first:  uint64(height) + 1,
+		ready:  frame.done,
+	}
 	c.filterEntries += entries
 	return sub, nil
 }

@@ -44,6 +44,10 @@ func (c *EthRPCConfig) NormalizeAndValidate() error {
 	if c.MaxOpenConnections <= 0 {
 		return fmt.Errorf("eth_rpc.max_open_connections must be greater than 0")
 	}
+	corsOrigins, err := normalizeEthOrigins(c.CORSAllowedOrigins, "cors_allowed_origins")
+	if err != nil {
+		return err
+	}
 
 	// Validate WebSocket settings only when enabled so HTTP-only configs can leave them zero-valued.
 	if c.WSListenAddress != "" {
@@ -56,12 +60,6 @@ func (c *EthRPCConfig) NormalizeAndValidate() error {
 		if c.WSMaxSubscriptionsPerConnection <= 0 {
 			return fmt.Errorf("eth_rpc.ws_max_subscriptions_per_connection must be greater than 0")
 		}
-	}
-	corsOrigins, err := normalizeEthOrigins(c.CORSAllowedOrigins, "cors_allowed_origins")
-	if err != nil {
-		return err
-	}
-	if c.WSListenAddress != "" {
 		wsOrigins, err := normalizeEthOrigins(c.WSAllowedOrigins, "ws_allowed_origins")
 		if err != nil {
 			return err

@@ -28,13 +28,6 @@ type Servers struct {
 	WS   *WSServer
 }
 
-func (s *Servers) Addr() net.Addr {
-	if s.HTTP != nil {
-		return s.HTTP.Addr()
-	}
-	return s.WS.Addr()
-}
-
 func (s *Servers) ListenAddresses() (httpAddr, wsAddr net.Addr) {
 	if s.HTTP != nil {
 		httpAddr = s.HTTP.Addr()
@@ -46,20 +39,27 @@ func (s *Servers) ListenAddresses() (httpAddr, wsAddr net.Addr) {
 }
 
 func (s *Servers) Serve() error {
-	if s.WS == nil {
-		return s.HTTP.Serve()
-	}
-	if s.HTTP == nil {
-		return s.WS.Serve()
-	}
 	done := make(chan error, 2)
-	go func() { done <- s.HTTP.Serve() }()
-	go func() { done <- s.WS.Serve() }()
-	first := <-done
-	if first != nil {
-		first = errors.Join(first, s.Shutdown())
+	var listeners int
+	if s.HTTP != nil {
+		listeners++
+		go func() { done <- s.HTTP.Serve() }()
 	}
-	return errors.Join(first, <-done)
+	if s.WS != nil {
+		listeners++
+		go func() { done <- s.WS.Serve() }()
+	}
+	var err error
+	for range listeners {
+		if serveErr := <-done; serveErr != nil {
+			if err == nil {
+				err = errors.Join(serveErr, s.Shutdown())
+			} else {
+				err = errors.Join(err, serveErr)
+			}
+		}
+	}
+	return err
 }
 
 func (s *Servers) Shutdown() error {
@@ -186,12 +186,14 @@ func (s *WSServer) handler(ctx context.Context, settings config.EthRPCConfig) ht
 
 func (s *WSServer) Addr() net.Addr { return s.listener.Addr() }
 
+// Serve returns the listener error and leaves shutdown to Servers.Serve.
 func (s *WSServer) Serve() error {
+	s.hub.serving.Store(true)
 	err := s.server.Serve(s.listener)
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}
-	return errors.Join(err, s.Shutdown())
+	return err
 }
 
 func (s *WSServer) Shutdown() error {
